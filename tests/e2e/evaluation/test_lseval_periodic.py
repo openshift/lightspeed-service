@@ -1,7 +1,8 @@
 r"""LSEval evaluation tests for the periodic provider matrix.
 
-Each provider uses the judge LLM defined in ``eval/system_<provider>_lseval.yaml`` (OpenAI
-OpenAI gpt-6-luna for scoring). The model sent to OLS is defined in the same file under ``api``.
+All providers share the combined config ``eval/system_lseval.yaml`` (one named
+agent per provider; OpenAI gpt-6-luna as judge). The model sent to OLS is defined
+per named agent in the same file.
 
 Periodic LSEval runs these providers: openai, watsonx, azure_openai, rhoai_vllm,
 vertex_gemini, vertex_claude, bedrock_openai.
@@ -57,15 +58,8 @@ EVAL_DIR = PROJECT_ROOT / "eval"
 LSEVAL_BIN = PROJECT_ROOT / ".venv" / "bin" / "lightspeed-eval"
 EVAL_DATA_FULL = EVAL_DIR / "eval_data.yaml"
 
-_PROVIDER_CONFIGS: dict[str, Path] = {
-    "openai": EVAL_DIR / "system_openai_lseval.yaml",
-    "watsonx": EVAL_DIR / "system_watsonx_lseval.yaml",
-    "azure_openai": EVAL_DIR / "system_azure_openai_lseval.yaml",
-    "rhoai_vllm": EVAL_DIR / "system_rhoai_vllm_lseval.yaml",
-    "vertex_gemini": EVAL_DIR / "system_vertex_gemini_lseval.yaml",
-    "vertex_claude": EVAL_DIR / "system_vertex_claude_lseval.yaml",
-    "bedrock_openai": EVAL_DIR / "system_bedrock_openai_lseval.yaml",
-}
+# Combined lseval system config: one named agent per provider.
+SYSTEM_CONFIG = EVAL_DIR / "system_lseval.yaml"
 
 
 def _skip_reason_for_provider(
@@ -126,13 +120,16 @@ def _get_ols_token() -> str:
     return os.getenv("API_KEY", "")
 
 
-def _run_lseval(eval_data: Path, out_dir: Path, system_config: Path) -> None:
+def _run_lseval(
+    eval_data: Path, out_dir: Path, system_config: Path, provider: str
+) -> None:
     """Run lightspeed-eval with the given data file and assert artefacts are produced.
 
     Args:
         eval_data: Path to the evaluation dataset YAML.
         out_dir: Directory where evaluation artefacts are written.
-        system_config: Provider-specific lseval system config YAML.
+        system_config: Combined lseval system config YAML (one agent per provider).
+        provider: OLS provider under evaluation; selects the agent to run.
     """
     _ensure_lseval_installed()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -144,10 +141,12 @@ def _run_lseval(eval_data: Path, out_dir: Path, system_config: Path) -> None:
     with open(system_config, encoding="utf-8") as fh:
         config = yaml.safe_load(fh)
 
-    config["api"]["api_base"] = ols_url
+    agents = config["agents"]
+    agents["default"]["agent"] = [provider]
+    agents[provider]["api_base"] = ols_url
 
     if model_override := os.getenv("LSEVAL_OLS_MODEL"):
-        config["api"]["model"] = model_override
+        agents[provider]["model"] = model_override
 
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".yaml", delete=False, dir=str(EVAL_DIR)
@@ -251,5 +250,6 @@ def test_lseval_periodic(request: pytest.FixtureRequest, provider: str) -> None:
     _run_lseval(
         EVAL_DATA_FULL,
         Path(out_dir_base) / "lseval" / provider,
-        _PROVIDER_CONFIGS[provider],
+        SYSTEM_CONFIG,
+        provider,
     )
