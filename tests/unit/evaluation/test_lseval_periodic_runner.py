@@ -8,7 +8,7 @@ import yaml
 
 from tests.e2e.evaluation.test_lseval_periodic import (
     _LSEVAL_PERIODIC_PROVIDERS,
-    _PROVIDER_CONFIGS,
+    SYSTEM_CONFIG,
 )
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
@@ -59,9 +59,14 @@ def test_periodic_runs_all_six_providers_after_failure(tmp_path: Path) -> None:
             "bedrock_openai",
         )
     )
-    assert all(
-        _PROVIDER_CONFIGS[provider].is_file() for provider in _LSEVAL_PERIODIC_PROVIDERS
-    )
+    assert _agent_names(yaml.safe_load(SYSTEM_CONFIG.read_text())) == set(
+        _LSEVAL_PERIODIC_PROVIDERS
+    ) | {"rhelai_vllm"}
+
+
+def _agent_names(config: dict) -> set[str]:
+    """Named agents defined in the combined lseval system config."""
+    return set(config["agents"]) - {"enabled", "default"}
 
 
 def test_bedrock_openai_periodic_model_matches_operator_config() -> None:
@@ -71,14 +76,12 @@ def test_bedrock_openai_periodic_model_matches_operator_config() -> None:
         project_root
         / "tests/config/operator_install/olsconfig.crd.bedrock_openai_lseval.yaml"
     )
-    eval_config = yaml.safe_load(_PROVIDER_CONFIGS["bedrock_openai"].read_text())
+    eval_config = yaml.safe_load(SYSTEM_CONFIG.read_text())["agents"]["bedrock_openai"]
     olsconfig = yaml.safe_load(olsconfig_path.read_text())["spec"]
     provider = olsconfig["llm"]["providers"][0]
     assert provider["type"] == "bedrock"
     assert provider["models"] == [{"name": "openai.gpt-6-luna"}]
     assert (
-        olsconfig["ols"]["defaultModel"]
-        == eval_config["api"]["model"]
-        == "openai.gpt-6-luna"
+        olsconfig["ols"]["defaultModel"] == eval_config["model"] == "openai.gpt-6-luna"
     )
-    assert eval_config["api"]["provider"] == "bedrock"
+    assert eval_config["provider"] == "bedrock"

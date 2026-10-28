@@ -4,8 +4,8 @@ Runs ``eval/eval_data_short.yaml`` (10 questions) against the full provider matr
 The periodic suite uses the full 797-question dataset; this suite is a lightweight
 smoke test intended for presubmit CI.
 
-Each provider uses the judge LLM defined in ``eval/system_<provider>_lseval.yaml``
-(OpenAI gpt-6-luna for scoring).
+All providers share the combined config ``eval/system_lseval.yaml`` (one named
+agent per provider; OpenAI gpt-6-luna as judge).
 
 Local usage
 -----------
@@ -30,6 +30,7 @@ import pytest
 
 from tests.e2e.evaluation.test_lseval_periodic import (
     EVAL_DIR,
+    SYSTEM_CONFIG,
     _run_lseval,
     _skip_reason_for_provider,
 )
@@ -43,16 +44,6 @@ _LSEVAL_PRESUBMIT_PROVIDERS = (
     "vertex_claude",
     "bedrock_openai",
 )
-
-_PROVIDER_CONFIGS: dict[str, Path] = {
-    "openai": EVAL_DIR / "system_openai_lseval.yaml",
-    "watsonx": EVAL_DIR / "system_watsonx_lseval.yaml",
-    "azure_openai": EVAL_DIR / "system_azure_openai_lseval.yaml",
-    "rhoai_vllm": EVAL_DIR / "system_rhoai_vllm_lseval.yaml",
-    "vertex_gemini": EVAL_DIR / "system_vertex_gemini_lseval.yaml",
-    "vertex_claude": EVAL_DIR / "system_vertex_claude_lseval.yaml",
-    "bedrock_openai": EVAL_DIR / "system_bedrock_openai_lseval.yaml",
-}
 
 EVAL_DATA_SHORT = EVAL_DIR / "eval_data_short.yaml"
 
@@ -75,5 +66,6 @@ def test_lseval_presubmit(request: pytest.FixtureRequest, provider: str) -> None
     _run_lseval(
         EVAL_DATA_SHORT,
         Path(out_dir_base) / "lseval" / provider,
-        _PROVIDER_CONFIGS[provider],
+        SYSTEM_CONFIG,
+        provider,
     )

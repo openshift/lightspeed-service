@@ -5,37 +5,46 @@
 # api_base is overridden at runtime with the actual OLS cluster URL.
 # Requires OPENAI_API_KEY for the judge LLM.
 
-# Core Evaluation Configuration
-# Limits concurrent evaluations to avoid OpenAI API rate limiting.
 core:
   max_threads: 5
-
-# Judge LLM — scores OLS responses against expected answers
-llm:
-  provider: "openai"
-  model: "gpt-6-luna"
-  temperature: 1
-  max_tokens: 1024
-  timeout: 300
-  num_retries: 3
   cache_enabled: false
 
-# OLS API — the system under test (model must match OLSConfig, e.g. openai_lseval uses gpt-4o-mini)
-api:
+llm_pool:
+  defaults:
+    timeout: 300
+    num_retries: 2
+    parameters:
+      temperature: 1
+      max_completion_tokens: 1024
+  models:
+    judge:
+      provider: openai
+      model: gpt-6-luna
+
+judge_panel:
+  judges:
+    - judge
+
+# OLS agent — the system under test (model must match OLSConfig, e.g. openai_lseval uses gpt-4o-mini)
+agents:
   enabled: true
-  api_base: http://localhost:8080
-  endpoint_type: query
-  timeout: 300
-  provider: "openai"
-  model: "gpt-4o-mini"
-  no_tools: null
-  system_prompt: null
-  cache_enabled: false
-  extra_request_params:
-    mode: troubleshooting
-
-embedding:
-  cache_enabled: false
+  default:
+    agent: [ols_troubleshooting]
+    repeat: 1
+    parallel: true
+    agent_config:
+      timeout: 300
+      num_retries: 2
+  ols_troubleshooting:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "openai"
+    model: "gpt-4o-mini"
+    system_prompt: null
+    extra_request_params:
+      mode: troubleshooting
 
 # Metrics metadata — registers every metric used in eval data files
 metrics_metadata:
@@ -57,6 +66,14 @@ metrics_metadata:
         - "Step 2: Check if the response contains an analysis related to the query content"
         - "Step 3: Check if the response was able to detect an issue related to the user query and the context"
         - "Step 4: Check if the response was able to provide fix for the problem"
+
+    "custom:loop_eval":
+      threshold: 1.0
+      description: "Detect exact tool loops, soft thrashing, and excessive recursive call depth"
+      exact_loop_threshold: 3
+      soft_loop_threshold: 5
+      max_recursive_depth: 10
+      default: false
 
   conversation_level:
     "deepeval:conversation_completeness":
@@ -91,42 +108,36 @@ metrics_metadata:
         - score_range: [8, 10]
           expected_outcome: "Perfect continuity. References specific historical data to provide a conclusive fix."
 
+quality_score:
+  metrics:
+    - "geval:generic_troubleshooting_experience"
+    # - "custom:loop_eval"
+  default: true
+
 # Output Configuration
-output:
-  output_dir: "./eval_output"
-  base_filename: "evaluation"
-  enabled_outputs:
-    - csv
-    - json
-  csv_columns:
-    - "conversation_group_id"
-    - "turn_id"
-    - "metric_identifier"
-    - "score"
-    - "threshold"
-    - "result"
-    - "reason"
-    - "query"
-    - "response"
-    - "execution_time"
+storage:
+  - type: file
+    output_dir: "./eval_output"
+    base_filename: "evaluation"
+    enabled_outputs:
+      - csv
+      - json
+      - txt
+    summary_config_sections: [llm_pool, judge_panel, agents]
 
 # Visualization settings
 visualization:
   figsize: [12, 8]
   dpi: 300
   enabled_graphs:
+    - "pass_rates"
     - "score_distribution"
+    - "conversation_heatmap"
     - "status_breakdown"
-
-# Environment Variables
-environment:
-  DEEPEVAL_TELEMETRY_OPT_OUT: "YES"
-  DEEPEVAL_DISABLE_PROGRESS_BAR: "YES"
-  LITELLM_LOG: ERROR
 
 # Logging Configuration
 logging:
-  source_level: INFO
+  source_level: DEBUG
   package_level: ERROR
   log_format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
   show_timestamps: true

@@ -17,7 +17,6 @@ import pytest
 # ---------------------------------------------------------------------------
 # import json
 # import os
-# import shutil
 # import subprocess
 # import tempfile
 # from pathlib import Path
@@ -29,25 +28,18 @@ import pytest
 # PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 # EVAL_DIR = PROJECT_ROOT / "eval"
 # TROUBLESHOOTING_EVAL_DIR = EVAL_DIR / "troubleshooting"
-# LSEVAL_BIN = PROJECT_ROOT / ".venv" / "bin" / "lightspeed-eval"
+# LSEVAL_BIN = EVAL_DIR / ".venv" / "bin" / "lightspeed-eval"
 # SYSTEM_CONFIG = TROUBLESHOOTING_EVAL_DIR / "system.yaml"
 # MCP_EVAL_DATA = TROUBLESHOOTING_EVAL_DIR / "mcp_evals.yaml"
 #
 #
 # def _ensure_lseval_installed() -> None:
-#     """Install the lightspeed-evaluation package via uv if absent."""
+#     """Install the pinned evaluator and its requirements if absent."""
 #     if LSEVAL_BIN.exists():
 #         return
 
-#     uv_path = shutil.which("uv")
-#     if not uv_path:
-#         raise FileNotFoundError("uv command not found in PATH")
-
-#     subprocess.run(
-#         [uv_path, "sync", "--extra", "lseval"],
-#         check=True,
-#         cwd=str(PROJECT_ROOT),
-#     )
+#     installer = EVAL_DIR / "install-lseval.sh"
+#     subprocess.run([str(installer)], check=True, cwd=str(PROJECT_ROOT))
 
 
 # def _resolve_ols_url() -> str:
@@ -78,7 +70,7 @@ import pytest
 
 #     Args:
 #         eval_data: Path to the evaluation dataset YAML.
-#   b      out_dir: Directory where evaluation artefacts are written.
+#         out_dir: Directory where evaluation artefacts are written.
 #         tags: Optional list of tags to filter which scenarios are run.
 #     """
 #     _ensure_lseval_installed()
@@ -89,10 +81,10 @@ import pytest
 #     with open(SYSTEM_CONFIG, encoding="utf-8") as fh:
 #         config = yaml.safe_load(fh)
 
-#     config["api"]["api_base"] = ols_url
+#     config["agents"]["ols_troubleshooting"]["api_base"] = ols_url
 
 #     if model_override := os.getenv("LSEVAL_OLS_MODEL"):
-#         config["api"]["model"] = model_override
+#         config["agents"]["ols_troubleshooting"]["model"] = model_override
 
 #     with tempfile.NamedTemporaryFile(
 #         mode="w", suffix=".yaml", delete=False, dir=str(TROUBLESHOOTING_EVAL_DIR)
@@ -101,6 +93,11 @@ import pytest
 #         tmp_config_path = tmp.name
 
 #     env = os.environ.copy()
+#     # Library-read env vars must be set in the shell, not the config's
+#     # environment block (see lightspeed-evaluation docs on environment).
+#     env.setdefault("LITELLM_LOG", "ERROR")
+#     env.setdefault("LITELLM_DROP_PARAMS", "True")
+#     env.setdefault("DEEPEVAL_DISABLE_PROGRESS_BAR", "YES")
 
 #     token = _get_ols_token()
 #     if token:

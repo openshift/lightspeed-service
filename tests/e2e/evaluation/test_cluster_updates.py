@@ -58,9 +58,10 @@ def _run_lseval(eval_data: Path, out_dir: Path) -> None:
     with open(SYSTEM_CONFIG, encoding="utf-8") as fh:
         config = yaml.safe_load(fh)
 
-    config["api"]["api_base"] = ols_url
+    agent_config = config["agents"]["ols_conversational"]
+    agent_config["api_base"] = ols_url
     if model_override := os.getenv("LSEVAL_OLS_MODEL"):
-        config["api"]["model"] = model_override
+        agent_config["model"] = model_override
 
     # Use try/finally to ensure cleanup even on exceptions
     tmp_config_path = None
@@ -72,6 +73,11 @@ def _run_lseval(eval_data: Path, out_dir: Path) -> None:
             tmp_config_path = tmp.name
 
         env = os.environ.copy()
+        # Library-read env vars must be set in the shell, not the config's
+        # environment block (see lightspeed-evaluation docs on environment).
+        env.setdefault("LITELLM_LOG", "ERROR")
+        env.setdefault("LITELLM_DROP_PARAMS", "True")
+        env.setdefault("DEEPEVAL_DISABLE_PROGRESS_BAR", "YES")
 
         # Validate OPENAI_API_KEY is present for the judge LLM
         if "OPENAI_API_KEY" not in env:

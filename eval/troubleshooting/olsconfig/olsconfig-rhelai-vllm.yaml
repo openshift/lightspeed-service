@@ -9,7 +9,7 @@
 #   4. Run OLS:
 #        OLS_CONFIG_FILE=eval/troubleshooting/olsconfig/olsconfig-rhelai-vllm.yaml uv run make run
 #
-# Eval system config: eval/troubleshooting/system_rhelai_vllm.yaml
+# Eval system config: eval/troubleshooting/system.yaml
 # The model name must match the alias registered in your vLLM deployment.
 
 llm_providers:
