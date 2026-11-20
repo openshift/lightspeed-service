@@ -6,7 +6,7 @@ The harness installs the operator itself. `bundle-image` defaults to `quay.io/op
 
 ## Enable
 
-Merge these files before applying the scenario: its Git resolver reads `main` from `openshift/lightspeed-service`. Apply `integration-test-scenarios/konflux-integration-test-scenarios.yaml` to the existing `crt-nshift-lightspeed-tenant` namespace. The scenario is initially optional and uses `component_lightspeed-service`, matching the build PipelineRuns.
+Merge these files before applying the scenario: its Git resolver reads `main` from `openshift/lightspeed-service`. Apply `integration-test-scenarios/konflux-integration-test-scenarios.yaml` to the existing `crt-nshift-lightspeed-tenant` namespace. The scenario is initially optional and uses `component_lightspeed-service`, matching the build PipelineRuns. Konflux contexts are OR alternatives: adding `pull_request` would trigger this scenario for other components and would block comment-triggered retests. The pipeline reads the propagated `pipelinesascode.tekton.dev/event-type` pod label and uses a `notin ["push"]` guard before cluster provisioning; an absent label fails open and comment-triggered retests still run.
 
 The tenant must have access to the `aws-konflux-prod` cluster profile and Git task/StepAction resolvers. The pipeline reuses the secure OCI publication StepAction from `openshift/lightspeed-operator` at `main`; that file must be available there before running this pipeline. Like the operator pipeline, provisioning uses three `m5.2xlarge` workers on `hosted-mgmt2`. Cluster ownership is passed to the provisioner for lifecycle management.
 

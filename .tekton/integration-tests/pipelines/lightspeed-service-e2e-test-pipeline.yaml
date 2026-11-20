@@ -27,7 +27,39 @@ spec:
     default: quay.io/openshift-lightspeed/lightspeed-operator-bundle:latest
     description: Operator bundle installed by the e2e harness; override with a digest for reproducibility.
   tasks:
+  - name: check-snapshot-component
+    taskSpec:
+      results:
+      - name: matches
+        description: Whether the snapshot belongs to a service build.
+      - name: event-type
+        description: PaC event type propagated from the Snapshot to this task's pod.
+      steps:
+      - name: check
+        image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+        env:
+        - name: COMPONENT
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.labels['appstudio.openshift.io/component']
+        - name: EVENT_TYPE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.labels['pipelinesascode.tekton.dev/event-type']
+        script: |
+          #!/bin/sh
+          # Missing pod labels must not silently suppress the service tests.
+          printf '%s' "$EVENT_TYPE" > "$(results.event-type.path)"
+          if [ -z "$COMPONENT" ] || [ "$COMPONENT" = lightspeed-service ]; then
+            printf true > "$(results.matches.path)"
+          else
+            printf false > "$(results.matches.path)"
+          fi
   - name: get-snapshot-component
+    when:
+    - input: $(tasks.check-snapshot-component.results.matches)
+      operator: in
+      values: ["true"]
     params:
     - name: SNAPSHOT
       value: $(params.SNAPSHOT)
@@ -71,6 +103,10 @@ spec:
           printf '%s' "$(jq -r '.containerImage' <<< "$component")" > $(step.results.service-image.path)
           printf '%s' "$(jq -r '.source.git.revision' <<< "$component")" > $(step.results.commit.path)
   - name: provision-ephemeral-cluster
+    when:
+    - input: $(tasks.check-snapshot-component.results.event-type)
+      operator: notin
+      values: ["push"]
     taskRef:
       resolver: git
       params:
@@ -324,6 +360,13 @@ spec:
             value: stepactions/fail-if-any-step-failed/0.1/fail-if-any-step-failed.yaml
   finally:
   - name: export-logs-for-retention
+    when:
+    - input: $(tasks.check-snapshot-component.results.matches)
+      operator: in
+      values: ["true"]
+    - input: $(tasks.check-snapshot-component.results.event-type)
+      operator: notin
+      values: ["push"]
     taskRef:
       resolver: git
       params:
