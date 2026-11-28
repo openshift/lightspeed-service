@@ -1,6 +1,5 @@
 """Test e2e configuration changes through the cluster API."""
 
-from copy import deepcopy
 from io import StringIO
 from unittest.mock import Mock
 
@@ -9,9 +8,8 @@ import yaml
 from kubernetes.client import ApiException
 from openshift.dynamic.exceptions import ConflictError, ForbiddenError
 
-from ols.constants import DEFAULT_CONFIGURATION_FILE
 from tests.e2e import conftest as e2e_conftest
-from tests.e2e.utils import adapt_ols_config, cluster_api, ols_installer, olsconfig_cr
+from tests.e2e.utils import adapt_ols_config, cluster_api, olsconfig_cr
 
 
 @pytest.mark.parametrize("providers", [["openai"], ["openai", "watsonx"]])
@@ -195,36 +193,3 @@ def test_reconcile_stops_when_olsconfig_update_fails(
         adapt_ols_config._reconcile_olsconfig_with_operator(["openai", "watsonx"])
     apply.assert_called_once_with(["openai", "watsonx"], operation="replace_spec")
     scale.assert_not_called()
-
-
-def test_configmap_updates_patch_only_configuration_data(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Avoid taking server-side ownership of a fetched operator-managed ConfigMap."""
-    original = {
-        "metadata": {"name": "olsconfig", "resourceVersion": "42"},
-        "data": {
-            "unrelated": "keep-me",
-            DEFAULT_CONFIGURATION_FILE: yaml.safe_dump(
-                {"ols_config": {"logging_config": {"lib_log_level": "DEBUG"}}}
-            ),
-        },
-    }
-    monkeypatch.setenv("OLS_CONFIG_SUFFIX", "default")
-    monkeypatch.setattr(
-        cluster_api, "read_resource", Mock(return_value=deepcopy(original))
-    )
-    patch = Mock()
-    monkeypatch.setattr(cluster_api, "patch_resource", patch)
-    monkeypatch.setattr(
-        cluster_api,
-        "apply_resource",
-        Mock(side_effect=AssertionError("Unexpected apply")),
-    )
-    ols_installer.update_ols_config()
-    assert patch.call_args.args[:2] == ("configmap", "olsconfig")
-    body = patch.call_args.args[2]
-    assert set(body) == {"data"}
-    assert set(body["data"]) == {DEFAULT_CONFIGURATION_FILE}
-    config = yaml.safe_load(body["data"][DEFAULT_CONFIGURATION_FILE])
-    assert config["ols_config"]["logging_config"]["lib_log_level"] == "INFO"

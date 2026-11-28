@@ -6,10 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import yaml
 from openshift.dynamic.exceptions import ConflictError
 
-from ols.constants import DEFAULT_CONFIGURATION_FILE
 from tests.e2e.utils import cluster as cluster_utils
 from tests.e2e.utils import cluster_api
 from tests.e2e.utils.data_collector_control import configure_exporter_for_e2e_tests
@@ -23,27 +21,46 @@ disconnected = os.getenv("DISCONNECTED", "")
 
 
 def configure_operator_service_image() -> None:
-    """Configure the candidate image on the operator, never the operand."""
+    """Set the candidate image in the operator install strategy when OLM owns it."""
     image = os.getenv("OLS_IMAGE")
     if not image:
         return
     name = "lightspeed-operator-controller-manager"
     deployment = cluster_api.read_resource("deployment", name)
-    containers = deployment["spec"]["template"]["spec"]["containers"]
+    target_kind, target_name = "deployment", name
+    template_path = "/spec/template"
+    template = deployment["spec"]["template"]
+    for owner in deployment["metadata"].get("ownerReferences", []):
+        if owner["kind"] != "ClusterServiceVersion":
+            continue
+        target_kind, target_name = "clusterserviceversion", owner["name"]
+        csv = cluster_api.read_resource(target_kind, target_name)
+        strategy = csv["spec"]["install"]["spec"]["deployments"]
+        deployment_index, managed = next(
+            (i, entry) for i, entry in enumerate(strategy) if entry["name"] == name
+        )
+        template = managed["spec"]["template"]
+        template_path = (
+            f"/spec/install/spec/deployments/{deployment_index}/spec/template"
+        )
+        break
+
     index, manager = next(
-        (i, c) for i, c in enumerate(containers) if c["name"] == "manager"
+        (i, c)
+        for i, c in enumerate(template["spec"]["containers"])
+        if c["name"] == "manager"
     )
     args = manager.get("args", [])
     flag = f"--service-image={image}"
     if flag not in args:
         updated = [arg for arg in args if not arg.startswith("--service-image=")]
         cluster_api.patch_resource(
-            "deployment",
-            name,
+            target_kind,
+            target_name,
             [
                 {
                     "op": "add",
-                    "path": f"/spec/template/spec/containers/{index}/args",
+                    "path": f"{template_path}/spec/containers/{index}/args",
                     "value": [*updated, flag],
                 }
             ],
@@ -53,8 +70,12 @@ def configure_operator_service_image() -> None:
     def rolled_out() -> bool:
         current = cluster_api.read_resource("deployment", name)
         status = current.get("status", {})
+        containers = current["spec"]["template"]["spec"]["containers"]
         return (
-            status.get("observedGeneration") == current["metadata"]["generation"]
+            any(
+                c["name"] == "manager" and flag in c.get("args", []) for c in containers
+            )
+            and status.get("observedGeneration") == current["metadata"]["generation"]
             and status.get("replicas") == 1
             and status.get("updatedReplicas") == 1
             and status.get("availableReplicas") == 1
@@ -93,111 +114,6 @@ def create_and_config_sas() -> tuple[str, str]:
     print("Granted test-user permission to list pods.")
 
     return token, metrics_token
-
-
-def update_ols_config() -> None:
-    """Create the ols config configmap with log and collector config for e2e tests.
-
-    Returns:
-        Nothing.
-    """
-    # modify olsconfig configmap
-    configmap = cluster_api.read_resource("configmap", "olsconfig")
-    olsconfig = yaml.safe_load(configmap["data"][DEFAULT_CONFIGURATION_FILE])
-
-    # one of our libs logs a secrets in debug mode which causes the pod
-    # logs beying redacted/removed completely - we need log at info level
-    olsconfig["ols_config"]["logging_config"]["lib_log_level"] = "INFO"
-
-    # The operator auto-generates reference_content pointing to a RAG index
-    # that doesn't exist in the CI image; strip it for cluster_updates tests
-    # which evaluate MCP tool calling, not RAG document retrieval.
-    if os.getenv("OLS_CONFIG_SUFFIX") == "cluster_updates":
-        olsconfig["ols_config"].pop("reference_content", None)
-
-    # patch reference content config for new format
-    # Todo: remove this when the operator PR is merged:
-    # https://github.com/openshift/lightspeed-operator/pull/668
-    if (
-        "reference_content" in olsconfig["ols_config"]
-        and "indexes" not in olsconfig["ols_config"]["reference_content"]
-    ):
-        old_rag_config = olsconfig["ols_config"]["reference_content"]
-        product_docs_index_id = ""
-        product_docs_index_path = ""
-        if "product_docs_index_id" in old_rag_config:
-            product_docs_index_id = old_rag_config["product_docs_index_id"]
-        if "product_docs_index_path" in old_rag_config:
-            product_docs_index_path = old_rag_config["product_docs_index_path"]
-        olsconfig["ols_config"]["reference_content"] = {
-            "indexes": [
-                {
-                    "product_docs_index_id": product_docs_index_id,
-                    "product_docs_index_path": product_docs_index_path,
-                }
-            ],
-        }
-
-    configmap["data"][DEFAULT_CONFIGURATION_FILE] = yaml.dump(olsconfig)
-    cluster_api.patch_resource(
-        "configmap",
-        "olsconfig",
-        {
-            "data": {
-                DEFAULT_CONFIGURATION_FILE: configmap["data"][
-                    DEFAULT_CONFIGURATION_FILE
-                ]
-            }
-        },
-    )
-
-
-def replace_ols_image(ols_image: str) -> None:
-    """Replace the existing ols image with a new one.
-
-    Args:
-        ols_image (str): the new ols image to be added to the server pod.
-
-    Returns:
-        Nothing.
-    """
-    print(f"Updating deployment to use OLS image {ols_image}")
-
-    # Ensure the operator controller manager pod is gone before touching anything else
-    retry_until_timeout_or_success(
-        CLUSTER_RETRY_COUNT,
-        CLUSTER_RETRY_DELAY,
-        lambda: not cluster_utils.get_pod_by_prefix(
-            "lightspeed-operator-controller-manager", fail_not_found=False
-        ),
-        "Waiting for operator controller manager pod to be gone",
-    )
-
-    # scale down the ols api server so we can ensure no pods
-    # are still running the unsubstituted image
-    cluster_api.scale_deployment("lightspeed-app-server", 0)
-
-    # wait for the old ols api pod to go away due to deployment being scaled down
-    retry_until_timeout_or_success(
-        CLUSTER_RETRY_COUNT,
-        CLUSTER_RETRY_DELAY,
-        lambda: not cluster_utils.get_pod_by_prefix(fail_not_found=False),
-        "Waiting for OLS API pod to be scaled down",
-    )
-
-    # update the OLS deployment to use the new image from CI/OLS_IMAGE env var
-    cluster_api.patch_resource(
-        "deployment",
-        "lightspeed-app-server",
-        [
-            {
-                "op": "replace",
-                "path": "/spec/template/spec/containers/0/image",
-                "value": ols_image,
-            }
-        ],
-        patch_type="json",
-    )
 
 
 _AZURE_ENTRA_ENV_KEYS: tuple[str, ...] = (
