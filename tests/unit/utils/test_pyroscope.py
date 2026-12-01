@@ -55,7 +55,7 @@ def test_pyroscope_server_reachable(mock_config, mock_logger):
         )
         mock_pyroscope.configure.assert_called_once()
         mock_uvicorn_config_cls.assert_called_once()
-        mock_uvicorn_server_cls.return_value.run.assert_called_once_with()
+        mock_uvicorn_server_cls.return_value.run.assert_called_once_with(sockets=None)
         mock_thread.assert_called_once_with(target=mock_config.rag_index)
 
 

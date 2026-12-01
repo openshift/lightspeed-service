@@ -101,7 +101,7 @@ OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app
 
 | Path | Purpose |
 |---|---|
-| `runners/uvicorn.py` | `start_uvicorn(config)` -- configures and starts Uvicorn with `workers=1`, TLS settings from config, host/port selection, and log level. Entry point string is `"ols.app.main:app"`. |
+| `runners/uvicorn.py` | `start_uvicorn(config)` -- configures and starts Uvicorn with `workers=1`, TLS settings from config, host/port selection, and log level. Entry point string is `"ols.app.main:app"`. Binds to the dual-stack wildcard `::` (IPv6 plus IPv4-mapped) unless `dev_config.run_on_localhost` is set, so the service is reachable on IPv6-only clusters; because asyncio sets `IPV6_V6ONLY` on sockets it creates, the runner binds the listening socket itself with `IPV6_V6ONLY=0` and passes it to `Server.run(sockets=...)`. Hosts without dual-stack socket support use the IPv4 wildcard instead; failure to bind an available listener is not retried on another address. |
 | `runners/quota_scheduler.py` | `start_quota_scheduler(config)` -- spawns a daemon thread that periodically revokes/resets expired quotas in PostgreSQL via `INCREASE_QUOTA_STATEMENT` and `RESET_QUOTA_STATEMENT`. |
 
 ### `ols/plugins/` -- Plugin system
