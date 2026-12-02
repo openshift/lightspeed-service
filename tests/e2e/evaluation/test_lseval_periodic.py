@@ -34,7 +34,6 @@ Local usage
 import csv
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -55,7 +54,7 @@ _LSEVAL_PERIODIC_PROVIDERS = (
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 EVAL_DIR = PROJECT_ROOT / "eval"
-LSEVAL_BIN = PROJECT_ROOT / ".venv" / "bin" / "lightspeed-eval"
+LSEVAL_BIN = EVAL_DIR / ".venv" / "bin" / "lightspeed-eval"
 EVAL_DATA_FULL = EVAL_DIR / "eval_data.yaml"
 
 # Combined lseval system config: one named agent per provider.
@@ -82,23 +81,12 @@ def _skip_reason_for_provider(
 
 
 def _ensure_lseval_installed() -> None:
-    """Install the lightspeed-evaluation package via uv if absent.
-
-    Uses the version pinned in pyproject.toml under [project.optional-dependencies].lseval,
-    ensuring a specific (tested) release rather than HEAD.
-    """
+    """Install the pinned evaluator and its requirements if absent."""
     if LSEVAL_BIN.exists():
         return
 
-    uv_path = shutil.which("uv")
-    if not uv_path:
-        raise FileNotFoundError("uv command not found in PATH")
-
-    subprocess.run(  # noqa: S603
-        [uv_path, "sync", "--extra", "lseval"],
-        check=True,
-        cwd=str(PROJECT_ROOT),
-    )
+    installer = EVAL_DIR / "install-lseval.sh"
+    subprocess.run([str(installer)], check=True, cwd=str(PROJECT_ROOT))  # noqa: S603
 
 
 def _resolve_ols_url() -> str:
