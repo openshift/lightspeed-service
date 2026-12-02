@@ -1,10 +1,15 @@
 """Integration tests for runners."""
 
+import socket
 import ssl
+import threading
+from queue import Queue
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import httpx
 import pytest
+import uvicorn
 
 from ols import config, constants
 from ols.runners.quota_scheduler import start_quota_scheduler
@@ -41,8 +46,10 @@ def _run_start_uvicorn_and_assert(
     fake_server = SimpleNamespace(run=Mock())
 
     with (
+        patch("ols.runners.uvicorn.socket.has_dualstack_ipv6", return_value=True),
         patch("ols.runners.uvicorn.uvicorn.Config") as mocked_config,
         patch("ols.runners.uvicorn.uvicorn.Server") as mocked_server,
+        patch("ols.runners.uvicorn._bind_dual_stack_socket") as mocked_bind,
     ):
         mocked_config.return_value = fake_uvicorn_config
         mocked_server.return_value = fake_server
@@ -70,7 +77,9 @@ def _run_start_uvicorn_and_assert(
                 expected_ciphersuites
             )
         mocked_server.assert_called_once_with(fake_uvicorn_config)
-        fake_server.run.assert_called_once_with()
+        fake_server.run.assert_called_once_with(
+            sockets=[mocked_bind.return_value] if host == "::" else None
+        )
 
 
 def test_start_uvicorn_minimal_setup():
@@ -79,7 +88,7 @@ def test_start_uvicorn_minimal_setup():
     default_ciphers = split_ciphers(constants.DEFAULT_SSL_CIPHERS)
 
     _run_start_uvicorn_and_assert(
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8080,
         ssl_keyfile=None,
         ssl_certfile=None,
@@ -99,7 +108,7 @@ def test_start_uvicorn_full_setup():
     )
 
     _run_start_uvicorn_and_assert(
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8080,
         ssl_keyfile="tests/config/key",
         ssl_certfile="tests/config/empty_cert.crt",
@@ -121,3 +130,37 @@ def test_start_quota_scheduler():
     ):
         # just try to enter the endless loop
         start_quota_scheduler(config)
+
+
+@pytest.mark.skipif(
+    not socket.has_dualstack_ipv6(), reason="requires dual-stack loopback"
+)
+def test_start_uvicorn_dual_stack_listener(monkeypatch):
+    """Serve a liveness request on each address family using the same listener."""
+    config.reload_from_yaml_file(MINIMAL_CONFIG_FILE)
+    config.dev_config.uvicorn_port_number = 0
+    config.dev_config.disable_tls = True
+    config.dev_config.run_on_localhost = False
+    bound = Queue()
+
+    class TestServer(uvicorn.Server):
+        """Expose the bound port and server so the test can probe and stop it."""
+
+        def run(self, sockets=None):
+            bound.put((self, sockets[0].getsockname()[1]))
+            super().run(sockets=sockets)
+
+    monkeypatch.setattr(uvicorn, "Server", TestServer)
+    thread = threading.Thread(target=start_uvicorn, args=(config,), daemon=True)
+    thread.start()
+    server, port = bound.get(timeout=30)
+    try:
+        assert server.config.port == 0
+        with httpx.Client(trust_env=False, timeout=10) as client:
+            for host in ("127.0.0.1", "[::1]"):
+                response = client.get(f"http://{host}:{port}/liveness")
+                assert response.status_code == 200
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        assert not thread.is_alive()
