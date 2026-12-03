@@ -9,7 +9,7 @@
 #   4. Run OLS:
 #        OLS_CONFIG_FILE=eval/troubleshooting/olsconfig/olsconfig-watsonx.yaml uv run make run
 #
-# Eval system config: eval/troubleshooting/system_watsonx.yaml
+# Eval system config: eval/troubleshooting/system.yaml
 
 llm_providers:
   - name: watsonx

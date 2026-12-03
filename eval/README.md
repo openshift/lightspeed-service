@@ -27,10 +27,18 @@ make run
 
 ```bash
 # In eval/ directory
-python3 -m venv venv
-source venv/bin/activate
-pip install git+https://github.com/lightspeed-core/lightspeed-evaluation.git
+./install-lseval.sh
 ```
+
+This creates isolated `eval/.venv`, installs `lightspeed-evaluation` without package metadata dependencies, then installs pinned runtime dependencies from that commit's `requirements.txt`. The commit is pinned by immutable SHA on main; bump it to pick up newer changes. To install manually:
+
+```bash
+REF=7e03b98f7cfddea2c87d276fee56944ceaa59903
+pip install --no-deps git+https://github.com/lightspeed-core/lightspeed-evaluation.git@${REF}
+pip install -r https://raw.githubusercontent.com/lightspeed-core/lightspeed-evaluation/${REF}/requirements.txt
+```
+
+The framework's `requirements.txt` installs its runtime dependencies separately from the package. Optional framework features have additional requirement files; install the matching file when using them. The evaluator runs in an isolated `eval/.venv`, decoupling evaluation tooling dependencies from the service dependency set.
 
 ### RBAC Setup for Cluster-Updates Evaluation
 
@@ -58,19 +66,19 @@ Without proper RBAC, OLS will respond with "unable to retrieve... due to access 
 ```bash
 # In eval/ directory
 
-# Activate environment
-source venv/bin/activate
+# Activate the evaluator environment (created by install-lseval.sh)
+source .venv/bin/activate
 
 # Setup Judge-LLM & OLS API env variables
 export API_KEY="your-api-endpoint-key"  # for OLS
-# for judgeLLM, based on the provider used in system.yaml. refer lightspeed-evaluation for other providers.
+# for judgeLLM, based on the provider used in system_lseval.yaml. refer lightspeed-evaluation for other providers.
 export OPENAI_API_KEY="your-evaluation-judge-llm-key"  # example for OpenAI
 
 # Small dataset (10 questions)
-lightspeed-eval --system-config system.yaml --eval-data eval_data_short.yaml --output-dir ./results
+lightspeed-eval --system-config system_lseval.yaml --eval-data eval_data_short.yaml --output-dir ./results
 
 # Full evaluation (797 questions)
-lightspeed-eval --system-config system.yaml --eval-data eval_data.yaml --output-dir ./results
+lightspeed-eval --system-config system_lseval.yaml --eval-data eval_data.yaml --output-dir ./results
 
 # Cluster-updates evaluation (19 conversations, 20 test turns) - uses optimized config
 lightspeed-eval --system-config system_cluster_updates.yaml \
@@ -111,17 +119,15 @@ lightspeed-eval --system-config system_cluster_updates.yaml \
 
 Two configuration files are available depending on your use case:
 
-#### `system.yaml` - Default Configuration
+#### `system_lseval.yaml` - Combined Provider Matrix
 - **Use for:** General OpenShift knowledge evaluation (conv_001-797)
 - **API Base:** `http://localhost:8080` (local development)
-- **Max Tokens:** 512 (standard responses)
-- **API Provider:** `openai`
-- **Metrics:** All standard metrics available (Ragas, DeepEval, custom)
+- **API Provider:** one named agent per provider (`openai` by default; watsonx, azure_openai, rhoai_vllm, vertex_gemini, vertex_claude, bedrock_openai, rhelai_vllm)
+- **Metrics:** `custom:answer_correctness`
 
 #### `system_cluster_updates.yaml` - Cluster-Updates Optimized
 - **Use for:** Cluster-updates evaluation (conv_001-019)
 - **API Base:** `http://localhost:8080` (same as default)
-- **Max Tokens:** 2048 (detailed cluster analysis - 4x larger for complex responses)
 - **API Provider:** `openai` (cluster-specific configuration)
 - **Output Directory:** `./results` (organized test output)
 - **Available Metrics:**

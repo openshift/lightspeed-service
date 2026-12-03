@@ -78,7 +78,7 @@ import pytest
 
 #     Args:
 #         eval_data: Path to the evaluation dataset YAML.
-#   b      out_dir: Directory where evaluation artefacts are written.
+#         out_dir: Directory where evaluation artefacts are written.
 #         tags: Optional list of tags to filter which scenarios are run.
 #     """
 #     _ensure_lseval_installed()
@@ -89,10 +89,10 @@ import pytest
 #     with open(SYSTEM_CONFIG, encoding="utf-8") as fh:
 #         config = yaml.safe_load(fh)
 
-#     config["api"]["api_base"] = ols_url
+#     config["agents"]["ols_troubleshooting"]["api_base"] = ols_url
 
 #     if model_override := os.getenv("LSEVAL_OLS_MODEL"):
-#         config["api"]["model"] = model_override
+#         config["agents"]["ols_troubleshooting"]["model"] = model_override
 
 #     with tempfile.NamedTemporaryFile(
 #         mode="w", suffix=".yaml", delete=False, dir=str(TROUBLESHOOTING_EVAL_DIR)
