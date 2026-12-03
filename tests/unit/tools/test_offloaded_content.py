@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -423,6 +424,44 @@ class TestFindMatchesWithTimeout:
         indices, error = _find_matches_with_timeout(
             ["line\n"] * 10, TimeoutPattern(), "line"  # type: ignore[arg-type]
         )
+        assert indices is None
+        assert error is not None
+        assert "timed out" in error
+
+    def test_runs_in_worker_thread(self):
+        """Search must not rely on main-thread-only signal handling."""
+        from ols.src.tools.offloaded_content import _find_matches_with_timeout
+
+        result: dict[str, object] = {}
+        errors: list[BaseException] = []
+
+        def run() -> None:
+            try:
+                result["value"] = _find_matches_with_timeout(
+                    ["foo\n", "bar\n", "foo\n"], re.compile("foo"), "foo"
+                )
+            except BaseException as error:
+                errors.append(error)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        worker.join()
+
+        assert errors == []
+        assert result["value"] == ([0, 2], None)
+
+    def test_deadline_returns_timeout_error(self):
+        """A search that exceeds the deadline returns the timeout error."""
+        from ols.src.tools.offloaded_content import _find_matches_with_timeout
+
+        with patch(
+            "ols.src.tools.offloaded_content.time.monotonic",
+            side_effect=[0.0, 100.0],
+        ):
+            indices, error = _find_matches_with_timeout(
+                ["line\n"] * 300, re.compile("nomatch"), "nomatch"
+            )
+
         assert indices is None
         assert error is not None
         assert "timed out" in error
