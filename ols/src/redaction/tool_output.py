@@ -1,5 +1,6 @@
 """Sanitize bounded tool outputs and their structured projections."""
 
+import logging
 from collections import Counter
 from dataclasses import fields, is_dataclass, replace
 from typing import Any
@@ -7,6 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from ols.src.redaction.engine import CompiledRuleSet, Redactor
+
+logger = logging.getLogger(__name__)
 
 
 class _MetadataRedactor:
@@ -66,6 +69,23 @@ class _MetadataRedactor:
         return sanitized
 
 
+def _redact_metadata(visitor: _MetadataRedactor, value: Any, label: str) -> Any:
+    """Return sanitized metadata, or None when it cannot be sanitized or bounded."""
+    if value is None:
+        return None
+    counts_before = Counter(visitor.counts)
+    remaining_before = visitor.remaining
+    try:
+        return visitor.visit(value)
+    except Exception:
+        visitor.counts = counts_before
+        visitor.remaining = remaining_before
+        logger.warning(
+            "Omitting tool-result %s after redaction failure", label, exc_info=True
+        )
+        return None
+
+
 def redact_tool_output(
     content: str,
     structured_content: dict | None,
@@ -73,17 +93,15 @@ def redact_tool_output(
     rules: CompiledRuleSet,
     max_metadata_chars: int,
 ) -> tuple[str, dict | None, list | None, dict[str, Any]]:
-    """Redact bounded output and metadata, summing engine replacement counts."""
+    """Redact bounded output and metadata, summing engine replacement counts.
+
+    Content redaction failures propagate so callers can fail closed. Metadata is
+    optional: values that cannot be sanitized or fit the budget are omitted.
+    """
     result = Redactor.redact(content, rules)
     visitor = _MetadataRedactor(rules, max_metadata_chars)
-    structured = (
-        visitor.visit(structured_content) if structured_content is not None else None
-    )
-    references = (
-        visitor.visit(referenced_documents)
-        if referenced_documents is not None
-        else None
-    )
+    structured = _redact_metadata(visitor, structured_content, "structured_content")
+    references = _redact_metadata(visitor, referenced_documents, "referenced_documents")
     counts = Counter(result.counts) + visitor.counts
     metadata: dict[str, Any] = {}
     if counts:
