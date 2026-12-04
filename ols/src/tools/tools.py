@@ -17,7 +17,7 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools.structured import StructuredTool
 from opentelemetry.trace import Span, use_span
 
-from ols import config
+from ols import config, constants
 from ols.app.metrics.metrics import gen_ai_execute_tool_duration_seconds
 from ols.app.models.models import StreamChunkType
 from ols.src.redaction.tool_output import redact_tool_output
@@ -580,7 +580,7 @@ def _redact_tool_result(
     tools_token_budget: int,
     tool_span: Span | None,
 ) -> tuple[str, dict | None, list | None, dict]:
-    """Sanitize bounded results before capture; fail closed on any processing error."""
+    """Sanitize bounded results before capture; fail closed on content errors only."""
     metadata: dict = {}
     try:
         rules = config.tool_output_redaction_rules
@@ -590,11 +590,13 @@ def _redact_tool_result(
                 structured_content,
                 ref_docs,
                 rules,
-                max_metadata_chars=max(1, tools_token_budget)
-                * _CHARS_PER_TOKEN_ESTIMATE,
+                max_metadata_chars=max(
+                    tools_token_budget * _CHARS_PER_TOKEN_ESTIMATE,
+                    constants.MAX_TOOL_METADATA_CHARS,
+                ),
             )
     except Exception:
-        logger.error("Tool-output redaction failed")
+        logger.exception("Tool-output redaction failed")
         raise ToolResultInspectionError("Tool-output redaction failed") from None
     if metadata:
         logger.info(
