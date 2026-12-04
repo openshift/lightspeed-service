@@ -17,7 +17,7 @@
 set -eou pipefail
 
 make install-deps && make install-deps-test
-uv sync --extra evaluation --extra lseval
+uv sync --extra evaluation
 
 DIR="${BASH_SOURCE%/*}"
 if [[ ! -d "$DIR" ]]; then DIR="$PWD"; fi

@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,29 +11,18 @@ import yaml
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 EVAL_DIR = PROJECT_ROOT / "eval"
-LSEVAL_BIN = PROJECT_ROOT / ".venv" / "bin" / "lightspeed-eval"
+LSEVAL_BIN = EVAL_DIR / ".venv" / "bin" / "lightspeed-eval"
 SYSTEM_CONFIG = EVAL_DIR / "system_cluster_updates.yaml"
 EVAL_DATA = EVAL_DIR / "eval_data_cluster_updates.yaml"
 
 
 def _ensure_lseval_installed() -> None:
-    """Install the lightspeed-evaluation package via uv if absent.
-
-    Uses the version pinned in pyproject.toml under [project.optional-dependencies].lseval,
-    ensuring a specific (tested) release rather than HEAD.
-    """
+    """Install the pinned evaluator and its requirements if absent."""
     if LSEVAL_BIN.exists():
         return
 
-    uv_path = shutil.which("uv")
-    if not uv_path:
-        raise FileNotFoundError("uv command not found in PATH")
-
-    subprocess.run(  # noqa: S603
-        [uv_path, "sync", "--extra", "lseval"],
-        check=True,
-        cwd=str(PROJECT_ROOT),
-    )
+    installer = EVAL_DIR / "install-lseval.sh"
+    subprocess.run([str(installer)], check=True, cwd=str(PROJECT_ROOT))  # noqa: S603
 
 
 def _resolve_ols_url() -> str:
@@ -71,6 +59,8 @@ def _run_lseval(eval_data: Path, out_dir: Path) -> None:
         config = yaml.safe_load(fh)
 
     config["api"]["api_base"] = ols_url
+    if model_override := os.getenv("LSEVAL_OLS_MODEL"):
+        config["api"]["model"] = model_override
 
     # Use try/finally to ensure cleanup even on exceptions
     tmp_config_path = None
