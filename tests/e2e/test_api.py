@@ -579,8 +579,9 @@ def _query_until_ready(description):
     the LLM dependencies are still starting up, so /v1/query may transiently
     return 500/503 or a non-JSON error body (OLS-5068). Such failures occur
     before the quota charge, so retries do not affect quota accounting —
-    except a client timeout after a server-side commit, which can persist a
-    charge the test then tolerates (see ClusterQuotaLimiter assertion).
+    except a client timeout after a server-side commit, which would persist
+    an extra charge and surface as a test failure in the exact quota
+    assertion below.
     """
     response: requests.Response | None = None
     last_error: Exception | None = None
@@ -650,12 +651,7 @@ def test_quota_limits():
     assert "UserQuotaLimiter" not in quotas, "Removed user quota limiter still applies"
     assert payload["input_tokens"] > 0, "input tokens were not populated"
     charged_tokens = payload["input_tokens"] + payload["output_tokens"]
-    # Exact equality would fail if a retried attempt was abandoned by a
-    # client timeout after the server committed its charge; tolerate any
-    # such extra charges while still requiring the final charge to apply.
-    assert (
-        quotas["ClusterQuotaLimiter"] <= cluster_quota - charged_tokens
-    ), "cluster quota was not decremented by the charged tokens"
+    assert quotas["ClusterQuotaLimiter"] == cluster_quota - charged_tokens
     _set_quota_limiters([])
     response = _query_until_ready(
         "Retrying query while route stabilizes after limiter removal"
