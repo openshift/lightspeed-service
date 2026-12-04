@@ -466,6 +466,38 @@ class TestFindMatchesWithTimeout:
         assert error is not None
         assert "timed out" in error
 
+    def test_deadline_checked_on_every_line(self):
+        """A short file still times out when the deadline passes mid-file."""
+        from ols.src.tools.offloaded_content import _find_matches_with_timeout
+
+        with patch(
+            "ols.src.tools.offloaded_content.time.monotonic",
+            side_effect=[0.0, 0.0, 100.0],
+        ):
+            indices, error = _find_matches_with_timeout(
+                ["line\n"] * 100, re.compile("nomatch"), "nomatch"
+            )
+
+        assert indices is None
+        assert error is not None
+        assert "timed out" in error
+
+    def test_deadline_checked_after_last_line(self):
+        """A late finish after the last line still returns a timeout."""
+        from ols.src.tools.offloaded_content import _find_matches_with_timeout
+
+        with patch(
+            "ols.src.tools.offloaded_content.time.monotonic",
+            side_effect=[0.0, 0.0, 100.0],
+        ):
+            indices, error = _find_matches_with_timeout(
+                ["line\n"], re.compile("line"), "line"
+            )
+
+        assert indices is None
+        assert error is not None
+        assert "timed out" in error
+
 
 class TestRetrievalToolRegistration:
     """Tests for retrieval tool registration lifecycle."""

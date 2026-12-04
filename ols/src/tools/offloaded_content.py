@@ -280,14 +280,14 @@ def _find_matches_with_timeout(
     """Run regex search with a wall-clock deadline.
 
     SIGALRM is process-wide and only works in the main thread, but tool calls
-    can run in a worker thread. Check the deadline between lines instead so the
-    search remains safe from any thread.
+    can run in a worker thread. Check the deadline before each line (and once
+    after the last) so the search remains safe from any thread.
     """
     timed_out = f"Error: search pattern '{pattern}' timed out. Try a simpler pattern."
     match_indices: list[int] = []
     deadline = time.monotonic() + constants.OFFLOAD_REGEX_TIMEOUT_SECONDS
     for i, line in enumerate(lines):
-        if i % 256 == 0 and time.monotonic() > deadline:
+        if time.monotonic() > deadline:
             return None, timed_out
         try:
             matched = compiled.search(line)
@@ -295,6 +295,8 @@ def _find_matches_with_timeout(
             return None, timed_out
         if matched:
             match_indices.append(i)
+    if time.monotonic() > deadline:
+        return None, timed_out
     return match_indices, None
 
 
