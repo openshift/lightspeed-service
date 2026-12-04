@@ -279,6 +279,11 @@ OFFLOAD_MAX_READ_LINES = 500
 OFFLOAD_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
 OFFLOAD_REGEX_TIMEOUT_SECONDS = 5
 
+# Floor for the tool-result metadata redaction budget. Metadata (citations,
+# structured content) is optional, so its cap must not collapse with the
+# remaining per-tool output budget late in a tool loop.
+MAX_TOOL_METADATA_CHARS = 65536
+
 # MCP authorization header placeholders
 MCP_KUBERNETES_PLACEHOLDER = "kubernetes"
 MCP_CLIENT_PLACEHOLDER = "client"
