@@ -572,6 +572,49 @@ def test_ca_service_certs_rotation():
     )
 
 
+def _query_until_ready(description):
+    """Retry a query until the app-server is fully functional again.
+
+    Config changes redeploy the app-server; its rollout can complete while
+    the LLM dependencies are still starting up, so /v1/query may transiently
+    return 500/503 or a non-JSON error body (OLS-5068). Such failures occur
+    before the quota charge, so retries do not affect quota accounting —
+    except a client timeout after a server-side commit, which would persist
+    an extra charge and surface as a test failure in the exact quota
+    assertion below.
+    """
+    response: requests.Response | None = None
+    last_error: Exception | None = None
+
+    def _query_succeeds() -> bool:
+        nonlocal response, last_error
+        last_error = None
+        try:
+            response = pytest.client.post(
+                "/v1/query",
+                json={"query": "what is kubernetes?"},
+                timeout=LLM_REST_API_TIMEOUT,
+            )
+            if response.status_code != requests.codes.ok:
+                return False
+            response.json()  # raises JSONDecodeError on non-JSON error bodies
+            return True
+        except Exception as e:
+            last_error = e
+            raise
+
+    assert retry_until_timeout_or_success(
+        6,
+        30,
+        _query_succeeds,
+        description,
+    ), (
+        "OLS query did not succeed after quota limiter change: "
+        f"{last_error or (f'status {response.status_code}' if response is not None else 'unknown')}"
+    )
+    return response
+
+
 def _set_quota_limiters(limiters: list[dict]) -> None:
     """Apply quota changes through the operator and wait for the current spec."""
     cluster_api.patch_resource(
@@ -585,11 +628,7 @@ def _set_quota_limiters(limiters: list[dict]) -> None:
 @pytest.mark.quota_limits
 def test_quota_limits():
     """Verify OLS quota limits."""
-    response = pytest.client.post(
-        "/v1/query",
-        json={"query": "what is kubernetes?"},
-        timeout=LLM_REST_API_TIMEOUT,
-    )
+    response = _query_until_ready("Retrying initial query while route stabilizes")
 
     # assert that the available quota is
     # less than the initial one hardcoded in the olsconfig
@@ -604,12 +643,9 @@ def test_quota_limits():
     )
     cluster_quota = cluster_limiter["initialQuota"]
     _set_quota_limiters([cluster_limiter])
-    response = pytest.client.post(
-        "/v1/query",
-        json={"query": "what is kubernetes?"},
-        timeout=LLM_REST_API_TIMEOUT,
+    response = _query_until_ready(
+        "Retrying query while route stabilizes after limiter change"
     )
-    assert response.status_code == 200
     payload = response.json()
     quotas = payload["available_quotas"]
     assert "UserQuotaLimiter" not in quotas, "Removed user quota limiter still applies"
@@ -617,11 +653,10 @@ def test_quota_limits():
     charged_tokens = payload["input_tokens"] + payload["output_tokens"]
     assert quotas["ClusterQuotaLimiter"] == cluster_quota - charged_tokens
     _set_quota_limiters([])
-    response = pytest.client.post(
-        "/v1/query",
-        json={"query": "what is kubernetes?"},
-        timeout=LLM_REST_API_TIMEOUT,
+    response = _query_until_ready(
+        "Retrying query while route stabilizes after limiter removal"
     )
+
     with pytest.raises(KeyError):
         assert not response.json()["available_quotas"][
             "UserQuotaLimiter"
