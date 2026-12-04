@@ -4,8 +4,12 @@ Handles multi-provider test scenarios dynamically.
 """
 
 import os
+from datetime import datetime, timezone
 from typing import Literal
 
+import yaml
+
+from ols.constants import DEFAULT_CONFIGURATION_FILE
 from tests.e2e.utils import cluster as cluster_utils
 from tests.e2e.utils import cluster_api
 from tests.e2e.utils.data_collector_control import configure_exporter_for_e2e_tests
@@ -225,6 +229,75 @@ def wait_for_olsconfig() -> None:
     _wait_for_openshift_mcp_server()
 
 
+def disable_responses_api_for_ollama() -> None:
+    """Disable the OpenAI Responses API for models served by ollama.
+
+    The released OLS service defaults OpenAI-type providers to the
+    OpenAI Responses API (``POST /v1/responses``). Ollama - the LLM
+    backend used in disconnected e2e runs - only implements the Chat
+    Completions API, so every LLM call fails with 404 and the app-server
+    readiness probe never passes. The operator-managed OLSConfig CR has
+    no field for model options, so the generated ``olsconfig`` ConfigMap
+    is patched directly instead.
+    """
+    try:
+        configmap = cluster_api.read_resource("configmap", "olsconfig")
+        olsconfig = yaml.safe_load(configmap["data"][DEFAULT_CONFIGURATION_FILE])
+
+        providers = olsconfig.get("llm_providers") or []
+        ollama_models = [
+            model
+            for provider in providers
+            if provider.get("name") == "ollama"
+            for model in provider.get("models") or []
+        ]
+        if not ollama_models:
+            raise RuntimeError(
+                "No 'ollama' provider found in OLS configmap - cannot disable "
+                "Responses API"
+            )
+
+        for model in ollama_models:
+            options = model.setdefault("options", {}) or {}
+            options["use_responses_api"] = False
+            model["options"] = options
+
+        updated = yaml.dump(olsconfig)
+        cluster_api.patch_resource(
+            "configmap",
+            "olsconfig",
+            {"data": {DEFAULT_CONFIGURATION_FILE: updated}},
+        )
+        print("Disabled Responses API for ollama models (Chat Completions only)")
+
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to disable Responses API in OLS configmap: {e}"
+        ) from e
+
+
+def _restart_app_server_rollout() -> None:
+    """Restart the app-server so it reloads the patched ConfigMap."""
+    deployment = cluster_api.read_resource("deployment", "lightspeed-app-server")
+    template = deployment["spec"]["template"]
+    annotations = template.setdefault("metadata", {}).setdefault("annotations", {})
+    annotations["kubectl.kubernetes.io/restartedAt"] = datetime.now(timezone.utc).isoformat()
+    cluster_api.patch_resource(
+        "deployment",
+        "lightspeed-app-server",
+        {"spec": {"template": template}},
+    )
+    if not retry_until_timeout_or_success(
+        _OLS_APP_DEPLOYMENT_WAIT_ATTEMPTS,
+        _OLS_APP_DEPLOYMENT_WAIT_INTERVAL_S,
+        _app_server_rollout_complete,
+        "Waiting for the app-server Deployment restart to finish",
+    ):
+        raise RuntimeError(
+            "Timed out waiting for the app-server Deployment restart"
+        )
+
+
 def _reconcile_olsconfig_with_operator(provider_list: list[str]) -> None:
     """Replace the suite spec and let the operator reconcile it."""
     apply_olsconfig(provider_list, operation="replace_spec")
@@ -304,6 +377,12 @@ def adapt_ols_config() -> tuple[str, str, str]:
     namespace = "openshift-lightspeed"
 
     _reconcile_olsconfig_with_operator(provider_list)
+    if disconnected:
+        # Ollama only implements Chat Completions; the Responses API
+        # default makes the LLM readiness check fail with 404 (OLS-4276).
+        print("Disabling Responses API for ollama-backed models...")
+        disable_responses_api_for_ollama()
+        _restart_app_server_rollout()
     token, metrics_token = _setup_access_and_tokens(namespace)
 
     # Set up route and get URL
