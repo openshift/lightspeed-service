@@ -20,10 +20,12 @@ azure-core==1.41.0 \
     --hash=sha256:c48efb0ab2d42215cfb53cb348d5fe4a1edbf90d6da90c1a2060b665dfd956a4
 azure-identity==1.25.3 \
     --hash=sha256:ddb57aa5e631f75dfad74a87841dc1b6ba48f0c4f128cd82f493de456229e344
+banks==2.5.1 \
+    --hash=sha256:e52b643b5f9fae965393353ea2bdef7137d5f23437a17c92be451de375f23cd1
 cachetools==7.1.4 \
     --hash=sha256:2c532448490746cb5330504ca9b4e301367de61e7352e630c8d0ccffba800f3a
-certifi==2026.6.17 \
-    --hash=sha256:36a32caf926900a4f112e18621636a19ce6474c5b2aeb148588147d2633ec530
+certifi==2026.11.20 \
+    --hash=sha256:05af35c31292dc49d5635483e8743a1296cd911500a219750dea90e2e95c91de
 cffi==2.1.0 \
     --hash=sha256:4cb547fde61ec9e28fc046ea5b67c831179be045edd0cdec97e01897ba441d0d \
     --hash=sha256:b703edbff5360a21fef99111c05dca5d40fba6fbc8c2b6367a9f2caee76cb952
@@ -327,6 +329,8 @@ scikit-learn==1.9.0 \
 scipy==1.18.0 \
     --hash=sha256:8f2ad17ab42ed3cf1d83574ef39b5a72cd534d6a070cb9d0f634748acf0a7949 \
     --hash=sha256:db4e1e9b4ca944c34c49136e6553fe0607cdfe1ee2ada4d36037bd3c6545dcc0
+sentence-transformers==6.2.0 \
+    --hash=sha256:eed080b4c65c3c4f16c258a1c399fa3f3ecbf90b316fbf8496e37a2e20305b01
 setuptools==81.0.0 \
     --hash=sha256:f6e4d2e589c5fa14b5bbda3d170eac0db8852c7fe7a357f708d172726353778e
 shellingham==1.5.4 \
