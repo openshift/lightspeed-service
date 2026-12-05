@@ -311,11 +311,7 @@ class LLMExecutionAgent:
         is_final_round: bool,
     ) -> tuple[ChatPromptTemplate, list[StructuredTool], bool] | None:
         """Prepare round prompt and tools, or return None if synthesis exceeds budget."""
-        synthesize = (
-            is_final_round
-            and bool(all_mcp_tools)
-            and self.provider_type == constants.PROVIDER_GOOGLE_VERTEX
-        )
+        synthesize = is_final_round and bool(all_mcp_tools)
         if not synthesize:
             return messages, all_mcp_tools, False
 

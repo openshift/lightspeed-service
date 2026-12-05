@@ -7,11 +7,13 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import ToolMessage
 from langchain_core.messages.ai import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_core.tools.structured import StructuredTool
 from opentelemetry.trace import SpanKind
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ols import config, constants
 
@@ -66,6 +68,60 @@ class SampleTool(StructuredTool):
             func=lambda **kwargs: "ok",
             coroutine=_coro,
             args_schema=_Schema,
+        )
+
+
+class ToolOnlyModel(BaseChatModel):
+    """Fake chat model that always requests a tool, even with tools unbound."""
+
+    invocations: list[dict[str, Any]] = Field(default_factory=list)
+    bound_tool_counts: list[int] = Field(default_factory=list)
+
+    @property
+    def _llm_type(self) -> str:
+        """Return the fake model type."""
+        return "tool_only_test_model"
+
+    def bind_tools(
+        self, tools: Any, *, tool_choice: Any = None, **kwargs: Any
+    ) -> "ToolOnlyModel":
+        """Record how many tools were bound and return the same model."""
+        self.bound_tool_counts.append(len(tools))
+        return self
+
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        """Reject the non-streaming entry point."""
+        raise NotImplementedError
+
+    async def _astream(
+        self,
+        messages: Any,
+        stop: Any = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> AsyncGenerator[ChatGenerationChunk, None]:
+        """Emit a tool call on every invocation, never a final answer."""
+        rendered = getattr(messages, "messages", messages)
+        if isinstance(rendered, str):
+            has_instruction = FINAL_SYNTHESIS_INSTRUCTION in rendered
+        else:
+            has_instruction = any(
+                FINAL_SYNTHESIS_INSTRUCTION in str(getattr(message, "content", message))
+                for message in rendered
+            )
+        self.invocations.append({"has_final_instruction": has_instruction})
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "get_namespaces_mock",
+                        "args": {},
+                        "id": f"call-{len(self.invocations)}",
+                    }
+                ],
+                response_metadata={"finish_reason": "tool_calls"},
+            )
         )
 
 
@@ -1487,25 +1543,27 @@ async def test_iterate_with_tools_deduplicates_tool_names(caplog):
     agent = _make_agent()
     caplog.set_level(logging.ERROR)
     tools = [SampleTool("dup"), SampleTool("dup")]
+    messages, inputs = GeneratePrompt("question").generate_prompt(agent.model)
 
     async def _mock_collect(**kwargs):  # type: ignore [no-untyped-def]
         kwargs["result"].should_stop = True
-        if False:
-            yield
+        yield StreamedChunk(type=StreamChunkType.TEXT, text="answer")
 
     with patch.object(agent, "_collect_round_llm_chunks", new=_mock_collect):
         chunks = [
             chunk
             async for chunk in agent._iterate_with_tools(
-                messages=[],
+                messages=messages,
                 max_rounds=1,
-                llm_input_values={},
+                llm_input_values=inputs,
                 token_counter=AsyncMock(),
                 all_mcp_tools=tools,
             )
         ]
 
-    assert chunks == []
+    assert [chunk.text for chunk in chunks if chunk.type == StreamChunkType.TEXT] == [
+        "answer"
+    ]
     assert "Duplicate MCP tool names detected and disabled" in caplog.text
 
 
@@ -1676,12 +1734,15 @@ async def test_iterate_with_tools_final_synthesis_preserves_system_prompt(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "provider_type", [constants.PROVIDER_GOOGLE_VERTEX, constants.PROVIDER_OPENAI]
+)
 @pytest.mark.parametrize("initial_text", ["", " \n"])
 async def test_execute_final_synthesis_invocation_error_emits_fallback_and_end(
-    initial_text: str,
+    provider_type: str, initial_text: str
 ) -> None:
     """Emit fallback and END when final synthesis fails before a usable answer."""
-    agent = _make_agent(provider_type=constants.PROVIDER_GOOGLE_VERTEX)
+    agent = _make_agent(provider_type=provider_type)
     messages, inputs = GeneratePrompt("question").generate_prompt(agent.model)
 
     async def failing_invoke(
@@ -1714,7 +1775,7 @@ async def test_execute_final_synthesis_invocation_error_emits_fallback_and_end(
     [
         (constants.PROVIDER_GOOGLE_VERTEX, 1, True, "Partial answer."),
         (constants.PROVIDER_GOOGLE_VERTEX, 2, True, ""),
-        (constants.PROVIDER_OPENAI, 1, True, ""),
+        (constants.PROVIDER_OPENAI, 1, True, "Partial answer."),
         (constants.PROVIDER_GOOGLE_VERTEX, 1, False, ""),
     ],
 )
@@ -1787,6 +1848,33 @@ async def test_iterate_with_tools_breaks_when_no_tool_calls():
     )
     assert len(chunks) == 1
     assert chunks[0].text == "answer"
+
+
+@pytest.mark.asyncio
+async def test_iterate_with_tools_returns_answer_at_cap_when_model_only_calls_tools():
+    """Return a non-empty answer when the model requests tools at the round cap."""
+    model = ToolOnlyModel()
+    agent = _make_agent(bare_llm=model, provider_type=constants.PROVIDER_OPENAI)
+    max_rounds = 3
+    messages, inputs = GeneratePrompt("question").generate_prompt(agent.model)
+
+    chunks = [
+        chunk
+        async for chunk in agent._iterate_with_tools(
+            messages=messages,
+            max_rounds=max_rounds,
+            llm_input_values=inputs,
+            token_counter=AsyncMock(),
+            all_mcp_tools=[mock_tools_map[0]],
+        )
+    ]
+
+    text = "".join(chunk.text for chunk in chunks if chunk.type == StreamChunkType.TEXT)
+    assert text.strip()
+    assert text == FINAL_SYNTHESIS_FAILURE
+    assert len(model.invocations) == max_rounds
+    assert len(model.bound_tool_counts) == max_rounds - 1
+    assert model.invocations[-1]["has_final_instruction"] is True
 
 
 def test_skip_special_chunk_granite_tool_call_sequence():
