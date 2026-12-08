@@ -20,3 +20,25 @@ langchain-anthropic==1.5.1
 
 # CVE fix: gradio caps pillow<13.0 but Pillow 13.0 is needed for CVE fixes
 pillow>=13.0.0
+
+# transformers: RHOAI resolver picks 5.27.0 which requires kernels>=0.19.1
+# as a base dependency. kernels 0.19.1 is not in RHOAI 3.5 and its sdist
+# has a stale Cargo.lock that fails hermetic builds. Pin to the uv.lock
+# version (5.17.0) where kernels is only an optional extra.
+# tokenizers: RHOAI 3.5 max is 0.23.1; the PyPI wheel (0.23.3) triggers
+# EC violations (hermeto:pip:package:binary=true). Pin to 0.23.1 to use
+# the RHOAI wheel. Drop these pins once the RHOAI 3.6 index (which has
+# kernels 0.19.1 and tokenizers 0.23.3) is adopted.
+transformers==5.17.0
+tokenizers==0.23.1
+
+# Pin key packages to RHOAI 3.5 production versions so dev/test versions
+# match what ships. Drop these pins once RHOAI 3.6 index is adopted.
+# openai: RHOAI 3.5 resolves to 2.45.0 (uv.lock picks 3.x).
+openai==2.45.0
+# fastapi/starlette/uvicorn: RHOAI 3.5 ships older versions of the web stack.
+fastapi==0.139.2
+starlette==1.3.1
+uvicorn==0.51.0
+# google-genai: RHOAI 3.5 resolves to 2.12.1 (uv.lock picks 2.34.0).
+google-genai==2.12.1

@@ -100,7 +100,16 @@ dev = [
 
 [tool.uv]
 constraint-dependencies = ["zipp>=3.20.1"]
-override-dependencies = ["pillow>=13.0.0"]
+override-dependencies = [
+    "pillow>=13.0.0",
+    # Pin to RHOAI 3.5 production versions to catch incompatibilities in dev/test.
+    # Drop these pins once RHOAI 3.6 index is adopted.
+    "openai==2.45.0",
+    "fastapi==0.139.2",
+    "starlette==1.3.1",
+    "google-genai==2.12.1",
+    "uvicorn==0.51.0",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
