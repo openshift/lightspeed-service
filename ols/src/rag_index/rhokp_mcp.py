@@ -125,8 +125,26 @@ def _normalize_result_for_model(value: Any) -> Any:
     return value
 
 
+def _is_text_content_blocks(result: Any) -> bool:
+    """Return whether the result is a non-empty list of MCP text content blocks."""
+    if not isinstance(result, list) or not result:
+        return False
+    return all(
+        isinstance(block, dict)
+        and block.get("type") == "text"
+        and isinstance(block.get("text"), str)
+        for block in result
+    )
+
+
 def _serialize_result(result: Any) -> str:
-    """Serialize normalized MCP search output for the model and result processor."""
+    """Serialize normalized MCP search output for the model and result processor.
+
+    Text content blocks are unwrapped so the model receives the search payload
+    itself rather than the payload JSON-encoded inside the block envelope.
+    """
+    if _is_text_content_blocks(result):
+        return "\n".join(_serialize_result(block["text"]) for block in result)
     normalized = _normalize_result_for_model(result)
     if isinstance(normalized, str):
         return normalized

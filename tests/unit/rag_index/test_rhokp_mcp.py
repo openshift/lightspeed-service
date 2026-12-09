@@ -100,6 +100,100 @@ async def test_docs_tool_calls_rhokp_search_with_enforced_filters(
     assert "mcp_server" not in tool.metadata
 
 
+async def _invoke_docs_tool_with_response(
+    monkeypatch: pytest.MonkeyPatch, response: object
+) -> tuple[list[dict[str, str]], dict[str, list[RagChunk]]]:
+    """Invoke the docs tool with a mocked RHOKP search response."""
+    monkeypatch.setenv("OCP_CLUSTER_VERSION", "4.19.0")
+    remote_tool = MagicMock()
+    remote_tool.name = "search"
+    remote_tool.ainvoke = AsyncMock(return_value=response)
+    mcp_client = MagicMock()
+    mcp_client.get_tools = AsyncMock(return_value=[remote_tool])
+    with patch(
+        "ols.src.rag_index.rhokp_mcp.MultiServerMCPClient",
+        return_value=mcp_client,
+    ):
+        settings = OpenShiftDocsMCPSettings(
+            url="https://lightspeed-rhokp.test.svc:8443/mcp"
+        )
+        await initialize_rhokp_mcp(settings)
+        tool = get_openshift_docs_tool(settings)
+        return await tool.ainvoke({"query": "live migration"})
+
+
+@pytest.mark.asyncio
+async def test_docs_tool_unwraps_text_content_block_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return the search payload itself, not JSON-encoded inside the block envelope."""
+    payload = {
+        "response": {
+            "docs": [
+                {
+                    "chunk": 'From document "Nodes"\n1.8. About autoscaling',
+                    "title": "Nodes",
+                    "online_source_url": "https://docs.redhat.com/nodes",
+                }
+            ]
+        }
+    }
+    response = [{"type": "text", "text": json.dumps(payload), "id": "lc_1"}]
+
+    output, artifact = await _invoke_docs_tool_with_response(monkeypatch, response)
+
+    text = output[0]["text"]
+    assert not text.startswith("[")
+    assert '"type": "text"' not in text
+    assert json.loads(text) == {
+        "response": {
+            "docs": [
+                {
+                    **payload["response"]["docs"][0],
+                    "docs_url": "https://docs.redhat.com/nodes",
+                }
+            ]
+        }
+    }
+    assert artifact == {
+        "referenced_documents": [
+            RagChunk(
+                text="", doc_url="https://docs.redhat.com/nodes", doc_title="Nodes"
+            )
+        ]
+    }
+
+
+@pytest.mark.asyncio
+async def test_docs_tool_joins_multiple_text_content_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Join the text of several text content blocks with newlines."""
+    response = [
+        {"type": "text", "text": "first result"},
+        {"type": "text", "text": "second result"},
+    ]
+
+    output, _ = await _invoke_docs_tool_with_response(monkeypatch, response)
+
+    assert output == [{"text": "first result\nsecond result"}]
+
+
+@pytest.mark.asyncio
+async def test_docs_tool_serializes_non_text_content_blocks_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep the previous JSON serialization when any block is not a text block."""
+    response = [
+        {"type": "text", "text": "caption"},
+        {"type": "image", "data": "aGVsbG8=", "mime_type": "image/png"},
+    ]
+
+    output, _ = await _invoke_docs_tool_with_response(monkeypatch, response)
+
+    assert output == [{"text": json.dumps(response, ensure_ascii=False)}]
+
+
 @pytest.mark.asyncio
 async def test_docs_tool_retries_until_rhokp_search_is_ready(
     monkeypatch: pytest.MonkeyPatch,
