@@ -153,6 +153,27 @@ def test_metadata_counts_sum_all_rule_matches() -> None:
     ],
 )
 def test_metadata_cannot_bypass_size_or_sanitization_guards(metadata, budget) -> None:
-    """Reject oversized, unsupported, or ambiguously redacted metadata."""
-    with pytest.raises(ValueError):
-        redact_tool_output("safe", metadata, None, MCP_RULES.compile(), budget)
+    """Omit oversized, unsupported, or ambiguously redacted metadata, never return it."""
+    text, safe, references, info = redact_tool_output(
+        "safe", metadata, None, MCP_RULES.compile(), budget
+    )
+    assert text == "safe"
+    assert safe is None
+    assert references is None
+    assert info == {}
+
+
+def test_failed_metadata_does_not_consume_the_next_budget() -> None:
+    """Restore the budget after a failed visit so references are still sanitized."""
+    document = RagChunk("safe", "https://example.com", "Contact")
+    text, safe, references, _ = redact_tool_output(
+        "safe",
+        {"payload": "x" * 1000},
+        [document],
+        MCP_RULES.compile(),
+        100,
+    )
+    assert text == "safe"
+    assert safe is None
+    assert references is not None
+    assert references[0].doc_url == "https://example.com"

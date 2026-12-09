@@ -7,7 +7,8 @@ from unittest.mock import patch
 import pytest
 from langchain_core.tools import StructuredTool
 
-from ols import config
+from ols import config, constants
+from ols.app.models.models import RagChunk
 from ols.src.redaction.engine import Redactor
 from ols.src.tools.offloaded_content import OffloadManager
 from ols.src.tools.tool_result_inspection import ToolResultInspectionError
@@ -83,7 +84,8 @@ async def test_tool_redaction_runs_after_size_guard(error):
 
 @pytest.mark.asyncio
 async def test_redaction_failure_does_not_forward_raw_result(caplog):
-    """Fail closed with a controlled exception, without leaking engine exception text."""
+    """Fail closed without leaking engine text to the caller; log the cause."""
+    caplog.set_level("ERROR")
     with patch.object(
         Redactor, "redact", side_effect=TimeoutError("private engine error")
     ) as redact:
@@ -93,7 +95,8 @@ async def test_redaction_failure_does_not_forward_raw_result(caplog):
             await _run("admin@example.com")
     assert redact.call_count == 1
     assert "private engine error" not in str(caught.value)
-    assert "private engine error" not in caplog.text
+    assert "Tool-output redaction failed" in caplog.text
+    assert "private engine error" in caplog.text
     assert "admin@example.com" not in caplog.text
 
 
@@ -182,3 +185,46 @@ async def test_offload_redaction_on_read_not_write(tmp_path, tool_name, caplog):
         )
     finally:
         manager.cleanup()
+
+
+def _five_citations() -> list[RagChunk]:
+    """Return a realistic citation list produced by a rows=5 tool result."""
+    return [
+        RagChunk(
+            text="",
+            doc_url=(
+                "https://docs.redhat.com/en/documentation/openshift_container_platform/"
+                f"4.21/html-single/backup_and_restore/index#section-{index}"
+            ),
+            doc_title="Backup and restore - OpenShift Container Platform 4.21",
+        )
+        for index in range(5)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_small_remaining_budget_keeps_citations():
+    """A late-loop budget must not reject a legitimate citation list."""
+    message = await _run(
+        ("contact admin@example.com", {"referenced_documents": _five_citations()}),
+        budget=10,
+    )
+    assert message.content == "contact [REDACTED:email]"
+    assert len(message.additional_kwargs["referenced_documents"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_oversized_metadata_is_omitted_not_rejected():
+    """Metadata over the cap is dropped while the redacted content is delivered."""
+    oversized = RagChunk(
+        text="",
+        doc_url="https://example.com/" + "a" * constants.MAX_TOOL_METADATA_CHARS,
+        doc_title="Oversized citation",
+    )
+    message = await _run(
+        ("contact admin@example.com", {"referenced_documents": [oversized]}),
+        budget=10,
+    )
+    assert message.content == "contact [REDACTED:email]"
+    assert message.additional_kwargs["redacted"] is True
+    assert "referenced_documents" not in message.additional_kwargs
