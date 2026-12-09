@@ -27,10 +27,11 @@ make run
 
 ```bash
 # In eval/ directory
-python3 -m venv venv
-source venv/bin/activate
-pip install git+https://github.com/lightspeed-core/lightspeed-evaluation.git
+./install-lseval.sh
 ```
+
+This creates an isolated `eval/.venv` with the evaluator and its pinned runtime dependencies,
+decoupling evaluation tooling dependencies from the service dependency set.
 
 ### RBAC Setup for Cluster-Updates Evaluation
 
@@ -58,8 +59,8 @@ Without proper RBAC, OLS will respond with "unable to retrieve... due to access 
 ```bash
 # In eval/ directory
 
-# Activate environment
-source venv/bin/activate
+# Activate the evaluator environment (created by install-lseval.sh)
+source .venv/bin/activate
 
 # Setup Judge-LLM & OLS API env variables
 export API_KEY="your-api-endpoint-key"  # for OLS
