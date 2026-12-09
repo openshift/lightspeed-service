@@ -42,6 +42,51 @@ def cleanup_offload_storage(storage_path: str) -> None:
 
 _CHARS_PER_TOKEN_ESTIMATE = 4
 
+_OFFLOAD_LINE_WIDTH_CHARS = 1_000
+
+
+def _reflow_single_line_output(
+    text: str, width: int = _OFFLOAD_LINE_WIDTH_CHARS
+) -> str:
+    """Wrap long lines so line-based retrieval tools can address the payload.
+
+    Some tool outputs arrive as one physical line: MCP content blocks are
+    JSON-encoded, so embedded newlines are escaped. Search and read operate on
+    lines, so wrap long lines at whitespace or JSON separators. The inserted
+    newlines are the only change; every original character is preserved.
+
+    The width keeps a default search window (three context lines on each side,
+    at most seven lines) inside the per-tool output budget: about 7,000
+    characters, or 1,750 estimated tokens, versus about 3,500 tokens for
+    2,000-character lines, which can exceed the budget.
+
+    Args:
+        text: The tool output text to reflow.
+        width: Maximum line length before wrapping.
+
+    Returns:
+        Text with long lines wrapped.
+    """
+    if width <= 0 or not text:
+        return text
+
+    reflowed: list[str] = []
+    for line in text.split("\n"):
+        start = 0
+        while len(line) - start > width:
+            window = line[start : start + width]
+            break_at = max(
+                window.rfind(" "),
+                window.rfind("\t"),
+                window.rfind(","),
+            )
+            cut = start + break_at + 1 if break_at >= 0 else start + width
+            reflowed.append(line[start:cut])
+            start = cut
+        reflowed.append(line[start:])
+    return "\n".join(reflowed)
+
+
 _RETRIEVAL_TOOL_NAMES = frozenset(
     {"search_offloaded_content", "read_offloaded_content"}
 )
@@ -125,6 +170,9 @@ class OffloadManager:
             )
             return text
 
+        reflowed = _reflow_single_line_output(text)
+        written = reflowed.encode("utf-8")
+
         ref_id = str(uuid4())
         try:
             self._ensure_session_dir()
@@ -135,7 +183,7 @@ class OffloadManager:
                 0o600,
             )
             try:
-                os.write(fd, text.encode("utf-8"))
+                os.write(fd, written)
             finally:
                 os.close(fd)
         except OSError:
@@ -148,9 +196,9 @@ class OffloadManager:
             return text
 
         self._allowlist[ref_id] = file_path
-        line_count = text.count("\n") + 1
+        line_count = reflowed.count("\n") + 1
 
-        return _build_placeholder(ref_id, tool_name, line_count, byte_size)
+        return _build_placeholder(ref_id, tool_name, line_count, len(written))
 
     def cleanup(self) -> None:
         """Delete the session directory and all offloaded files.
