@@ -245,8 +245,8 @@ def test_warm_up_rhokp_image_concurrent(monkeypatch: pytest.MonkeyPatch) -> None
         ("worker-b", image),
     ]
     assert [call.kwargs for call in warm.call_args_list] == [
-        {"timeout": 600},
-        {"timeout": 600},
+        {"timeout": 1200},
+        {"timeout": 1200},
     ]
 
 
@@ -273,7 +273,7 @@ def test_warm_up_rhokp_image_marker(
         marker.write_text(old_image)
     monkeypatch.setenv("ARTIFACT_DIR", str(artifacts))
     ols_installer.warm_up_rhokp_image()
-    warm.assert_called_once_with("worker-a", image, timeout=600)
+    warm.assert_called_once_with("worker-a", image, timeout=1200)
     assert marker.read_text() == image
     warm.reset_mock()
     ols_installer.warm_up_rhokp_image()
