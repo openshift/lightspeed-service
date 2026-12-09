@@ -4,8 +4,8 @@ import logging
 import os
 import re
 import shutil
-import signal
 import tempfile
+import time
 from typing import Optional
 from uuid import uuid4
 
@@ -277,25 +277,26 @@ def _load_lines_or_error(
 def _find_matches_with_timeout(
     lines: list[str], compiled: re.Pattern[str], pattern: str
 ) -> tuple[Optional[list[int]], Optional[str]]:
-    """Run regex search with SIGALRM timeout. Return (indices, None) or (None, error)."""
+    """Run regex search with a wall-clock deadline.
 
-    def _timeout_handler(signum: int, frame: object) -> None:
-        raise TimeoutError()
-
+    SIGALRM is process-wide and only works in the main thread, but tool calls
+    can run in a worker thread. Check the deadline before each line (and once
+    after the last) so the search remains safe from any thread.
+    """
+    timed_out = f"Error: search pattern '{pattern}' timed out. Try a simpler pattern."
     match_indices: list[int] = []
-    old_handler = signal.signal(signal.SIGALRM, _timeout_handler)
-    signal.alarm(constants.OFFLOAD_REGEX_TIMEOUT_SECONDS)
-    try:
-        for i, line in enumerate(lines):
-            if compiled.search(line):
-                match_indices.append(i)
-    except TimeoutError:
-        return None, (
-            f"Error: search pattern '{pattern}' timed out. Try a simpler pattern."
-        )
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, old_handler)
+    deadline = time.monotonic() + constants.OFFLOAD_REGEX_TIMEOUT_SECONDS
+    for i, line in enumerate(lines):
+        if time.monotonic() > deadline:
+            return None, timed_out
+        try:
+            matched = compiled.search(line)
+        except TimeoutError:
+            return None, timed_out
+        if matched:
+            match_indices.append(i)
+    if time.monotonic() > deadline:
+        return None, timed_out
     return match_indices, None
 
 
