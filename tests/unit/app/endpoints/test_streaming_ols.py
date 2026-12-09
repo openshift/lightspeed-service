@@ -17,6 +17,7 @@ from ols.app.endpoints.streaming_ols import (  # noqa:E402
     LLM_TOKEN_EVENT,
     LLM_TOOL_CALL_EVENT,
     LLM_TOOL_RESULT_EVENT,
+    _ClosingStreamingResponse,
     build_referenced_docs,
     format_stream_data,
     generic_llm_error,
@@ -415,3 +416,36 @@ async def test_response_processing_wrapper_finalization_error_yields_error_event
     assert error_event is not None
     assert "internal error" in error_event["data"]["response"].lower()
     assert "LLM" not in error_event["data"]["response"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_load_config")
+async def test_stream_send_failure_closes_response_source() -> None:
+    """A socket failure after a token closes the wrapped generator immediately."""
+    closed = False
+
+    async def source():
+        nonlocal closed
+        try:
+            yield StreamedChunk(type=StreamChunkType.TEXT, text="hello")
+        finally:
+            closed = True
+
+    async def send(message):
+        if message["type"] == "http.response.body" and b'"token"' in message["body"]:
+            raise OSError("test disconnect")
+
+    body = response_processing_wrapper(
+        source(),
+        user_id="test-user",
+        conversation_id=conversation_id,
+        llm_request=LLMRequest(query="test"),
+        attachments=[],
+        query_without_attachments="test",
+        media_type=constants.MEDIA_TYPE_JSON,
+        timestamps={},
+        skip_user_id_check=True,
+    )
+    with pytest.raises(OSError, match="test disconnect"):
+        await _ClosingStreamingResponse(body).stream_response(send)
+    assert closed

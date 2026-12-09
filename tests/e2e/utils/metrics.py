@@ -2,12 +2,12 @@
 
 import requests
 
-from tests.e2e.utils.constants import BASIC_ENDPOINTS_TIMEOUT
+METRICS_ENDPOINT_TIMEOUT = 15
 
 
 def read_metrics(client):
     """Read all metrics using REST API call."""
-    response = client.get("/metrics", timeout=BASIC_ENDPOINTS_TIMEOUT)
+    response = client.get("/metrics", timeout=METRICS_ENDPOINT_TIMEOUT)
 
     # check that the /metrics endpoint is correct and we got
     # some response

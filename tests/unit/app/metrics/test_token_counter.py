@@ -167,7 +167,7 @@ def test_token_metric_updater_reports_reasoning_tokens():
 
 def test_token_metric_updater_observes_genai_token_histogram():
     """Test TokenMetricUpdater.__exit__ observes gen_ai token usage histogram."""
-    from ols.app.metrics.metrics import gen_ai_client_token_usage
+    from ols.core.metrics import gen_ai_client_token_usage
 
     llm = MockLLM()
     updater = TokenMetricUpdater(llm=llm, provider="test_prov", model="test_mod")
@@ -209,7 +209,7 @@ def test_token_metric_updater_observes_genai_token_histogram():
 
 def test_token_metric_updater_observes_histogram_on_failure_with_tokens() -> None:
     """Verify histogram records accumulated tokens even when LLM call fails."""
-    from ols.app.metrics.metrics import gen_ai_client_token_usage
+    from ols.core.metrics import gen_ai_client_token_usage
 
     llm = MockLLM()
     updater = TokenMetricUpdater(llm=llm, provider="fail_prov", model="fail_mod")

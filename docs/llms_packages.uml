@@ -6,36 +6,36 @@ package "ols.src.llms" as ols.src.llms {
 }
 package "ols.src.llms.llm_loader" as ols.src.llms.llm_loader {
 }
-package "ols.src.llms.providers" as ols.src.llms.providers {
+package "ols.core.providers" as ols.core.providers {
 }
-package "ols.src.llms.providers.azure_openai" as ols.src.llms.providers.azure_openai {
+package "ols.core.providers.azure_openai" as ols.core.providers.azure_openai {
 }
-package "ols.src.llms.providers.fake_provider" as ols.src.llms.providers.fake_provider {
+package "ols.core.providers.fake_provider" as ols.core.providers.fake_provider {
 }
-package "ols.src.llms.providers.openai" as ols.src.llms.providers.openai {
+package "ols.core.providers.openai" as ols.core.providers.openai {
 }
-package "ols.src.llms.providers.provider" as ols.src.llms.providers.provider {
+package "ols.core.providers.provider" as ols.core.providers.provider {
 }
-package "ols.src.llms.providers.registry" as ols.src.llms.providers.registry {
+package "ols.core.providers.registry" as ols.core.providers.registry {
 }
-package "ols.src.llms.providers.rhelai_vllm" as ols.src.llms.providers.rhelai_vllm {
+package "ols.core.providers.rhelai_vllm" as ols.core.providers.rhelai_vllm {
 }
-package "ols.src.llms.providers.rhoai_vllm" as ols.src.llms.providers.rhoai_vllm {
+package "ols.core.providers.rhoai_vllm" as ols.core.providers.rhoai_vllm {
 }
-package "ols.src.llms.providers.watsonx" as ols.src.llms.providers.watsonx {
+package "ols.core.providers.watsonx" as ols.core.providers.watsonx {
 }
-ols.src.llms.llm_loader --> ols.src.llms.providers.registry
-ols.src.llms.providers.azure_openai --> ols.src.llms.providers.provider
-ols.src.llms.providers.azure_openai --> ols.src.llms.providers.registry
-ols.src.llms.providers.fake_provider --> ols.src.llms.providers.provider
-ols.src.llms.providers.fake_provider --> ols.src.llms.providers.registry
-ols.src.llms.providers.openai --> ols.src.llms.providers.provider
-ols.src.llms.providers.openai --> ols.src.llms.providers.registry
-ols.src.llms.providers.registry --> ols.src.llms.providers.provider
-ols.src.llms.providers.rhelai_vllm --> ols.src.llms.providers.provider
-ols.src.llms.providers.rhelai_vllm --> ols.src.llms.providers.registry
-ols.src.llms.providers.rhoai_vllm --> ols.src.llms.providers.provider
-ols.src.llms.providers.rhoai_vllm --> ols.src.llms.providers.registry
-ols.src.llms.providers.watsonx --> ols.src.llms.providers.provider
-ols.src.llms.providers.watsonx --> ols.src.llms.providers.registry
+ols.src.llms.llm_loader --> ols.core.providers.registry
+ols.core.providers.azure_openai --> ols.core.providers.provider
+ols.core.providers.azure_openai --> ols.core.providers.registry
+ols.core.providers.fake_provider --> ols.core.providers.provider
+ols.core.providers.fake_provider --> ols.core.providers.registry
+ols.core.providers.openai --> ols.core.providers.provider
+ols.core.providers.openai --> ols.core.providers.registry
+ols.core.providers.registry --> ols.core.providers.provider
+ols.core.providers.rhelai_vllm --> ols.core.providers.provider
+ols.core.providers.rhelai_vllm --> ols.core.providers.registry
+ols.core.providers.rhoai_vllm --> ols.core.providers.provider
+ols.core.providers.rhoai_vllm --> ols.core.providers.registry
+ols.core.providers.watsonx --> ols.core.providers.provider
+ols.core.providers.watsonx --> ols.core.providers.registry
 @enduml

@@ -10,12 +10,12 @@ The LLM provider subsystem translates a (provider name, model name) pair from co
 - `resolve_provider_config(provider, model, providers_config)` -- Validates that the provider name exists in config and that the model is listed under that provider. Returns `ProviderConfig`.
 - Exception hierarchy: `LLMConfigurationError` (base), `UnknownProviderError`, `UnsupportedProviderError`, `ModelConfigMissingError`.
 
-### `ols/src/llms/providers/registry.py` -- Provider registry
+### `ols/core/providers/registry.py` -- Provider registry
 
 - `LLMProvidersRegistry` -- Class-level dict (`llm_providers`) mapping string type names (e.g. `"openai"`, `"watsonx"`) to `LLMProvider` subclasses.
 - `register_llm_provider_as(provider_type)` -- Decorator factory. Each provider file decorates its class with `@register_llm_provider_as(constants.PROVIDER_*)`, which triggers registration at import time.
 
-### `ols/src/llms/providers/provider.py` -- Base class and parameter system
+### `ols/core/providers/provider.py` -- Base class and parameter system
 
 - `AbstractLLMProvider` -- ABC defining the `default_params` property and `load()` method.
 - `LLMProvider(AbstractLLMProvider)` -- Concrete base. Constructor pipeline: `default_params` -> `_override_params` (merge caller params, then dev-config overrides) -> `_remap_to_llm_params` (generic-to-provider name translation) -> `_validate_parameters` (drop params not in the provider's allowed set).
@@ -40,7 +40,7 @@ The LLM provider subsystem translates a (provider name, model name) pair from co
 | `vllm_reasoning.py` | `ChatVLLMReasoning` | (not registered) | N/A | [PLANNED: OLS-3442] `BaseChatOpenAI` subclass that captures `reasoning_content`/`reasoning` from vLLM responses. Not a provider — used by vLLM providers when reasoning is enabled |
 | `fake_provider.py` | `FakeProvider` | `"fake_provider"` | `FakeListLLM` / `FakeStreamingListLLM` | Testing only; monkey-patches `bind_tools` |
 
-### `ols/src/llms/providers/utils.py` -- Shared utilities
+### `ols/core/providers/utils.py` -- Shared utilities
 
 - `load_vertex_credentials(credentials_json)` -- Builds Google credentials for Vertex from JSON (`service_account` or `authorized_user` types).
 - `VERTEX_AI_OAUTH_SCOPES` -- OAuth scope tuple for Vertex AI API access.
@@ -140,7 +140,7 @@ Each provider follows the same pattern: read generic fields from `ProviderConfig
 
 ### Adding a new provider
 
-1. Create `ols/src/llms/providers/my_provider.py`.
+1. Create `ols/core/providers/my_provider.py`.
 2. Decorate the class: `@register_llm_provider_as(constants.PROVIDER_MY_PROVIDER)`.
 3. Subclass `LLMProvider`. Implement `default_params` (property) and `load()`.
 4. Add a constant `PROVIDER_MY_PROVIDER` to `ols/constants.py` and include it in `SUPPORTED_PROVIDER_TYPES`.

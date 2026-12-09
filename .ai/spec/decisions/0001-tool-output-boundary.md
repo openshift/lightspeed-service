@@ -118,11 +118,11 @@ The implementation lives in three files:
 
 | File | Change |
 |------|--------|
-| `ols/src/tools/tools.py` | `_wrap_tool_output()` helper escapes external closing markers and source names for model-facing copies |
+| `ols/core/tools.py` | `_wrap_tool_output()` helper escapes external closing markers and source names for model-facing copies |
 | `ols/src/prompts/prompts.py` | `TOOL_DATA_TRUST_INSTRUCTION` constant |
 | `ols/src/prompts/prompt_generator.py` | Injects trust instruction via `_get_agent_instructions()` when `tool_call=True` |
 
-Test coverage in `tests/unit/tools/test_tools.py` and
+Test coverage in `tests/unit/core/test_tools.py` and
 `tests/unit/prompts/test_prompt_generator.py`.
 
 ## Consequences

@@ -7,6 +7,8 @@ from langchain_core.language_models.fake_chat_models import FakeChatModel
 
 from ols import config, constants
 from ols.app.models.config import LLMProviders
+from ols.core.providers.provider import LLMProvider
+from ols.core.providers.registry import register_llm_provider_as
 from ols.src.llms.llm_loader import (
     LLMConfigurationError,
     ModelConfigMissingError,
@@ -14,8 +16,6 @@ from ols.src.llms.llm_loader import (
     UnsupportedProviderError,
     load_llm,
 )
-from ols.src.llms.providers.provider import LLMProvider
-from ols.src.llms.providers.registry import register_llm_provider_as
 
 
 @pytest.fixture

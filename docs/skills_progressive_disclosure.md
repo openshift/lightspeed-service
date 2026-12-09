@@ -68,7 +68,7 @@ the skill directory).
 
 ## Implementation (current code)
 
-### `Skill` and loading (`ols/src/skills/skills_rag.py`)
+### `Skill` and loading (`ols/core/skills/skills_rag.py`)
 
 - **`support_files`**: `list[tuple[str, str]]` — `(filename, relative_path)` for each
   UTF-8 text file under the skill directory (excluding `skill.md`), filled at parse

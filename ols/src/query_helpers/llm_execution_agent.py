@@ -1,15 +1,13 @@
 """Tool calling agent with iterative tool execution loop."""
 
-import asyncio
 import json
 import logging
 import time
-from contextlib import nullcontext
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, AsyncGenerator, Optional, TypeAlias
+from contextlib import aclosing, nullcontext
+from typing import TYPE_CHECKING, Any, AsyncGenerator, Optional, TypeAlias, cast
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.messages.ai import AIMessageChunk
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.tools.structured import StructuredTool
@@ -18,23 +16,30 @@ from opentelemetry.trace import Span, SpanKind, StatusCode, get_current_span, us
 
 from ols import constants
 from ols.app.metrics import TokenMetricUpdater
-from ols.app.metrics.metrics import gen_ai_client_operation_duration_seconds
 from ols.app.metrics.token_counter import GenericTokenCounter
 from ols.app.models.config import ModelConfig
-from ols.app.models.models import RagChunk, StreamChunkType, StreamedChunk
+from ols.app.models.models import RagChunk
+from ols.core.events import StreamChunkType, StreamedChunk
+from ols.core.execution import (
+    RoundLLMResult,
+    RoundOutcome,
+    RoundPhases,
+    collect_model_stream,
+    run_execution_loop,
+)
+from ols.core.metrics import gen_ai_client_operation_duration_seconds
+from ols.core.streaming import tool_calls_from_tool_calls_chunks
+from ols.core.tool_round import execute_tool_round
+from ols.core.tools import (
+    TOOL_RESULT_BUDGET_EXCEEDED_MESSAGE,
+    ToolResultBudgetExceededError,
+)
 from ols.src.tools.tool_result_inspection import (
     INJECTION_CATEGORIES,
     ToolResultClassifier,
     ToolResultInspectionError,
     ToolResultRejectedError,
     chunk_text,
-)
-from ols.src.tools.tools import (
-    TOOL_RESULT_BUDGET_EXCEEDED_MESSAGE,
-    ToolResultBudgetExceededError,
-    _wrap_tool_output,
-    enforce_tool_token_budget,
-    execute_tool_calls_stream,
 )
 from ols.utils.audit_logger import AuditContext
 from ols.utils.token_handler import TokenBudgetTracker, TokenCategory
@@ -44,7 +49,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MIN_TOOL_EXECUTION_TOKENS = 100
 FINAL_SYNTHESIS_INSTRUCTION = (
     "Tool investigation is exhausted. Do not call tools again.\n"
     "Summarize available evidence; clearly state what remains uncertain if evidence is partial."
@@ -53,13 +57,6 @@ FINAL_SYNTHESIS_FAILURE = (
     "I could not complete an answer from the available evidence. Please retry."
 )
 ToolCallDefinition: TypeAlias = tuple[str, dict[str, object], StructuredTool]
-
-
-@dataclass(slots=True)
-class ToolTokenUsage:
-    """Mutable holder for cumulative tool-token usage across helper boundaries."""
-
-    used: int
 
 
 def log_tool_loop_iteration(
@@ -76,65 +73,6 @@ def log_tool_loop_iteration(
         outcome,
         tracker.summary(round_index),
     )
-
-
-@dataclass
-class RoundLLMResult:
-    """Mutable accumulator for one LLM collection round.
-
-    Populated by ``_collect_round_llm_chunks`` while it yields streamed chunks.
-    """
-
-    tool_call_chunks: list[AIMessageChunk] = field(default_factory=list)
-    all_chunks: list[AIMessageChunk] = field(default_factory=list)
-    should_stop: bool = False
-    collected_text: list[str] = field(default_factory=list)
-    collected_thinking: list[str] = field(default_factory=list)
-
-
-def skip_special_chunk(
-    chunk_text: str,
-    chunk_counter: int,
-    model_name: str,
-    final_round: bool,
-) -> bool:
-    """Handle special chunk."""
-    # Handle granite tool call identifier chunks.
-    # This is a workaround as until these chunks are recieved, it is
-    # difficult to associate these with tool call (with langchain).
-    # We can implement more sophisticated solution but may not be worth doing.
-    if constants.ModelFamily.GRANITE in model_name and not final_round:
-        return (
-            (chunk_counter == 0 and chunk_text == "")
-            or (chunk_counter == 1 and chunk_text == "<")
-            or (chunk_counter == 2 and chunk_text == "tool")
-            or (chunk_counter == 3 and chunk_text == "_")
-            or (chunk_counter == 4 and chunk_text == "call")
-            or (chunk_counter == 5 and chunk_text == ">")
-        )
-    return False
-
-
-def tool_calls_from_tool_calls_chunks(
-    tool_calls_chunks: list[AIMessageChunk],
-) -> list[dict[str, object]]:
-    """Extract complete tool calls from a series of tool call chunks.
-
-    The LLM streams tool calls in partial chunks that need to be combined to form
-    complete tool call objects.
-
-    Args:
-        tool_calls_chunks: List of AIMessageChunk objects containing partial tool calls
-
-    Returns:
-        List of complete tool call dictionaries
-    """
-    # there is a langchain magic to put these messages together to create
-    # a final list of tool calls with full args - concat messages.
-    response = AIMessageChunk(content="")
-    for chunk in tool_calls_chunks:
-        response += chunk  # type: ignore [assignment]
-    return response.tool_calls
 
 
 class LLMExecutionAgent:
@@ -209,18 +147,21 @@ class LLMExecutionAgent:
             provider=self.provider_type,
             model=self.model,
         ) as token_counter:
-            async for chunk in self._iterate_with_tools(
-                messages=messages,
-                max_rounds=max_rounds,
-                token_counter=token_counter,
-                llm_input_values=llm_input_values,
-                all_mcp_tools=all_mcp_tools,
-                tool_definitions_tokens=tool_definitions_tokens,
-                offload_manager=offload_manager,
-            ):
-                if chunk.type == StreamChunkType.TOOL_RESULT:
-                    rag_chunks.extend(chunk.data.pop("referenced_documents", []))
-                yield chunk
+            async with aclosing(
+                self._iterate_with_tools(
+                    messages=messages,
+                    max_rounds=max_rounds,
+                    token_counter=token_counter,
+                    llm_input_values=llm_input_values,
+                    all_mcp_tools=all_mcp_tools,
+                    tool_definitions_tokens=tool_definitions_tokens,
+                    offload_manager=offload_manager,
+                )
+            ) as loop_events:
+                async for chunk in loop_events:
+                    if chunk.type == StreamChunkType.TOOL_RESULT:
+                        rag_chunks.extend(chunk.data.pop("referenced_documents", []))
+                    yield chunk
         yield StreamedChunk(
             type=StreamChunkType.END,
             data={
@@ -361,18 +302,12 @@ class LLMExecutionAgent:
         prev_input_tokens = 0
         prev_output_tokens = 0
 
-        for i in range(1, max_rounds + 1):
-            is_final_round = (not all_mcp_tools) or (i == max_rounds)
-            logger.debug("Tool calling round %s (final: %s)", i, is_final_round)
-
+        def prepare_round(i: int, is_final_round: bool) -> RoundPhases | None:
             round_request = self._prepare_round_request(
                 messages, all_mcp_tools, is_final_round
             )
             if round_request is None:
-                yield StreamedChunk(
-                    type=StreamChunkType.TEXT, text=FINAL_SYNTHESIS_FAILURE
-                )
-                return
+                return None
             round_messages, round_tools, synthesize = round_request
             round_result = RoundLLMResult()
             turn_span = (
@@ -389,90 +324,121 @@ class LLMExecutionAgent:
                 if self._audit_ctx
                 else nullcontext()
             )
-            with turn_span:
-                async for chunk in self._collect_round_response(
-                    messages=round_messages,
-                    llm_input_values=llm_input_values,
-                    all_mcp_tools=round_tools,
-                    is_final_round=is_final_round,
-                    token_counter=token_counter,
-                    round_index=i,
-                    result=round_result,
-                    synthesize=synthesize,
-                ):
-                    yield chunk
 
-                prev_input_tokens, prev_output_tokens = self._emit_turn_audit(
-                    round_result,
-                    i,
-                    token_counter,
-                    prev_input_tokens,
-                    prev_output_tokens,
-                )
+            async def collect_model() -> AsyncGenerator[StreamedChunk, None]:
+                nonlocal prev_input_tokens, prev_output_tokens
+                with turn_span:
+                    async with aclosing(
+                        self._collect_round_response(
+                            messages=round_messages,
+                            llm_input_values=llm_input_values,
+                            all_mcp_tools=round_tools,
+                            is_final_round=is_final_round,
+                            token_counter=token_counter,
+                            round_index=i,
+                            result=round_result,
+                            synthesize=synthesize,
+                        )
+                    ) as chunks:
+                        async for chunk in chunks:
+                            yield chunk
 
-            if round_result.should_stop:
-                log_tool_loop_iteration(self._tracker, i, max_rounds, "llm_stream_stop")
-                return
-
-            if is_final_round:
-                log_tool_loop_iteration(self._tracker, i, max_rounds, "final_round")
-                break
-
-            if not round_result.tool_call_chunks:
-                log_tool_loop_iteration(
-                    self._tracker, i, max_rounds, "model_finished_without_tools"
-                )
-                break
-
-            try:
-                async for streamed_chunk in self._process_tool_calls_for_round(
-                    round_index=i,
-                    tool_call_chunks=round_result.tool_call_chunks,
-                    all_chunks=round_result.all_chunks,
-                    all_tools_dict=all_tools_dict,
-                    duplicate_tool_names=duplicate_tool_names,
-                    messages=messages,
-                    offload_manager=offload_manager,
-                ):
-                    yield streamed_chunk
-
-                if (
-                    offload_manager is not None
-                    and offload_manager.has_offloaded_content
-                    and not offload_manager.retrieval_tools_registered
-                ):
-                    retrieval_tools = offload_manager.build_retrieval_tools()
-                    for rt in retrieval_tools:
-                        all_mcp_tools.append(rt)
-                        all_tools_dict[rt.name] = rt
-                    offload_manager.mark_retrieval_tools_registered()
-                    logger.info(
-                        "Registered offload retrieval tools: %s",
-                        [rt.name for rt in retrieval_tools],
+                    prev_input_tokens, prev_output_tokens = self._emit_turn_audit(
+                        round_result,
+                        i,
+                        token_counter,
+                        prev_input_tokens,
+                        prev_output_tokens,
                     )
-            except ToolResultInspectionError:
-                raise
-            except ToolResultBudgetExceededError:
-                log_tool_loop_iteration(
-                    self._tracker, i, max_rounds, "tool_result_budget_exceeded"
-                )
-                yield StreamedChunk(
-                    type=StreamChunkType.TEXT,
-                    text=TOOL_RESULT_BUDGET_EXCEEDED_MESSAGE,
-                )
-                return
-            except Exception:
-                log_tool_loop_iteration(
-                    self._tracker, i, max_rounds, "tool_execution_failed"
-                )
-                logger.exception("Error executing tool calls in round %s", i)
-                yield StreamedChunk(
-                    type=StreamChunkType.TEXT,
-                    text="I could not complete this request. Please try again.",
-                )
-                return
-            log_tool_loop_iteration(
-                self._tracker, i, max_rounds, "after_tool_execution"
+
+            async def process_tools() -> (
+                AsyncGenerator[StreamedChunk | RoundOutcome, None]
+            ):
+                try:
+                    async with aclosing(
+                        self._process_tool_calls_for_round(
+                            round_index=i,
+                            tool_call_chunks=round_result.tool_call_chunks,
+                            all_chunks=round_result.all_chunks,
+                            all_tools_dict=all_tools_dict,
+                            duplicate_tool_names=duplicate_tool_names,
+                            messages=messages,
+                            offload_manager=offload_manager,
+                        )
+                    ) as tool_events:
+                        async for streamed_chunk in tool_events:
+                            yield streamed_chunk
+
+                    self._register_offload_retrieval_tools(
+                        offload_manager=offload_manager,
+                        all_mcp_tools=all_mcp_tools,
+                        all_tools_dict=all_tools_dict,
+                    )
+                except ToolResultInspectionError:
+                    raise
+                except ToolResultBudgetExceededError:
+                    log_tool_loop_iteration(
+                        self._tracker, i, max_rounds, "tool_result_budget_exceeded"
+                    )
+                    yield StreamedChunk(
+                        type=StreamChunkType.TEXT,
+                        text=TOOL_RESULT_BUDGET_EXCEEDED_MESSAGE,
+                    )
+                    yield RoundOutcome.STOP
+                    return
+                except Exception:
+                    log_tool_loop_iteration(
+                        self._tracker, i, max_rounds, "tool_execution_failed"
+                    )
+                    logger.exception("Error executing tool calls in round %s", i)
+                    yield StreamedChunk(
+                        type=StreamChunkType.TEXT,
+                        text="I could not complete this request. Please try again.",
+                    )
+                    yield RoundOutcome.STOP
+                    return
+
+            return RoundPhases(
+                result=round_result,
+                collect_model=collect_model,
+                process_tools=process_tools,
+            )
+
+        async with aclosing(
+            run_execution_loop(
+                max_rounds=max_rounds,
+                has_tools=lambda: bool(all_mcp_tools),
+                prepare_round=prepare_round,
+                on_round_outcome=lambda index, outcome: log_tool_loop_iteration(
+                    self._tracker, index, max_rounds, outcome.value
+                ),
+                preparation_failure_text=FINAL_SYNTHESIS_FAILURE,
+            )
+        ) as events:
+            async for event in events:
+                yield event
+
+    @staticmethod
+    def _register_offload_retrieval_tools(
+        *,
+        offload_manager: "OffloadManager | None",
+        all_mcp_tools: list[StructuredTool],
+        all_tools_dict: dict[str, StructuredTool],
+    ) -> None:
+        """Register service retrieval tools after a tool round offloads results."""
+        if (
+            offload_manager is not None
+            and offload_manager.has_offloaded_content
+            and not offload_manager.retrieval_tools_registered
+        ):
+            retrieval_tools = offload_manager.build_retrieval_tools()
+            for rt in retrieval_tools:
+                all_mcp_tools.append(rt)
+                all_tools_dict[rt.name] = rt
+            offload_manager.mark_retrieval_tools_registered()
+            logger.info(
+                "Registered offload retrieval tools: %s",
+                [rt.name for rt in retrieval_tools],
             )
 
     async def _invoke_llm(
@@ -524,11 +490,16 @@ class LLMExecutionAgent:
         chain = messages | llm
         llm_start_time = time.monotonic()
         try:
-            async for chunk in chain.astream(
-                input=llm_input_values,
-                config={"callbacks": [token_counter]},
-            ):
-                yield chunk  # type: ignore [misc]
+            # RunnableSequence.astream is an async generator despite its iterator annotation.
+            model_stream = cast(
+                "AsyncGenerator[AIMessageChunk, None]",
+                chain.astream(
+                    input=llm_input_values, config={"callbacks": [token_counter]}
+                ),
+            )
+            async with aclosing(model_stream):
+                async for chunk in model_stream:
+                    yield chunk
         except Exception:
             logger.error(
                 "LLM invocation failed: provider=%s, model=%s, elapsed=%.2fs",
@@ -644,46 +615,6 @@ class LLMExecutionAgent:
 
         return tool_call_definitions, skipped_tool_messages
 
-    def _streamed_chunks_from_list_content(
-        self,
-        content: list[Any],
-        chunk_counter: int,
-        is_final_round: bool,
-    ) -> list[StreamedChunk]:
-        """Extract text and reasoning StreamedChunks from list-format content blocks.
-
-        See ``GenericTokenCounter._count_list_content_tokens`` for the block
-        schema documentation.
-        """
-        result: list[StreamedChunk] = []
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            match block.get("type"):
-                case "text":
-                    text = block.get("text", "")
-                    if text and not skip_special_chunk(
-                        text, chunk_counter, self.model, is_final_round
-                    ):
-                        result.append(
-                            StreamedChunk(type=StreamChunkType.TEXT, text=text)
-                        )
-                case "reasoning":
-                    for part in block.get("summary", []):
-                        if not isinstance(part, dict):
-                            continue
-                        text = part.get("text", "")
-                        if text:
-                            result.append(
-                                StreamedChunk(type=StreamChunkType.REASONING, text=text)
-                            )
-                case _:
-                    logger.debug(
-                        "Ignoring content block with unknown type: %s",
-                        block.get("type"),
-                    )
-        return result
-
     async def _collect_round_response(
         self,
         messages: ChatPromptTemplate,
@@ -698,18 +629,21 @@ class LLMExecutionAgent:
         """Collect a response and recover synthesis failures before any usable answer."""
         has_answer = False
         try:
-            async for chunk in self._collect_round_llm_chunks(
-                messages=messages,
-                llm_input_values=llm_input_values,
-                all_mcp_tools=all_mcp_tools,
-                is_final_round=is_final_round,
-                token_counter=token_counter,
-                round_index=round_index,
-                result=result,
-            ):
-                if chunk.type == StreamChunkType.TEXT and chunk.text.strip():
-                    has_answer = True
-                yield chunk
+            async with aclosing(
+                self._collect_round_llm_chunks(
+                    messages=messages,
+                    llm_input_values=llm_input_values,
+                    all_mcp_tools=all_mcp_tools,
+                    is_final_round=is_final_round,
+                    token_counter=token_counter,
+                    round_index=round_index,
+                    result=result,
+                )
+            ) as chunks:
+                async for chunk in chunks:
+                    if chunk.type == StreamChunkType.TEXT and chunk.text.strip():
+                        has_answer = True
+                    yield chunk
         except Exception:
             if not synthesize or has_answer:
                 raise
@@ -720,7 +654,7 @@ class LLMExecutionAgent:
             logger.error("Final synthesis returned no text")
             yield StreamedChunk(type=StreamChunkType.TEXT, text=FINAL_SYNTHESIS_FAILURE)
 
-    async def _collect_round_llm_chunks(  # noqa: C901  # pylint: disable=R0912
+    async def _collect_round_llm_chunks(
         self,
         messages: ChatPromptTemplate,
         llm_input_values: dict[str, str],
@@ -735,75 +669,24 @@ class LLMExecutionAgent:
         Populates ``result`` with tool-call chunks, all chunks, and the
         stop flag while yielding ``StreamedChunk`` objects to the caller.
         """
-        chunk_counter = 0
         try:
-            async with asyncio.timeout(constants.TOOL_CALL_ROUND_TIMEOUT):
-                async for chunk in self._invoke_llm(
-                    messages,
-                    llm_input_values,
-                    tools_map=all_mcp_tools,
-                    is_final_round=is_final_round,
-                    token_counter=token_counter,
-                ):
-                    # TODO: Temporary fix for fake-llm (load test) which gives
-                    # output as string. Currently every method that we use gives us
-                    # proper output, except fake-llm. We need to move to a different
-                    # fake-llm (or custom fake-llm) which can handle streaming/non-streaming
-                    # & tool calling and gives response not as string. Even below
-                    # temp fix will fail for tool calling.
-                    # (load test can be run with tool calling set to False till we
-                    # have a permanent fix)
-
-                    # Fake-LLM (load tests) returns plain strings; emit and exit.
-                    if isinstance(chunk, str):
-                        yield StreamedChunk(type=StreamChunkType.TEXT, text=chunk)
-                        break
-
-                    # Once finish_reason="stop" is seen we keep draining
-                    # the generator instead of breaking out — breaking would
-                    # trigger a GeneratorExit traceback inside LangChain's
-                    # astream internals.
-                    if result.should_stop:
-                        continue
-
-                    # LLM signaled completion — mark stop and keep draining.
-                    if chunk.response_metadata.get("finish_reason") == "stop":  # type: ignore [attr-defined]
-                        result.should_stop = True
-                        continue
-
-                    result.all_chunks.append(chunk)
-
-                    # Collect tool-call chunks separately for later assembly.
-                    if getattr(chunk, "tool_call_chunks", None):
-                        result.tool_call_chunks.append(chunk)
-                    else:
-                        # Dispatch text and reasoning content to the client.
-                        match chunk.content:
-                            case str() as text if text and not skip_special_chunk(
-                                text, chunk_counter, self.model, is_final_round
-                            ):
-                                result.collected_text.append(text)
-                                yield StreamedChunk(
-                                    type=StreamChunkType.TEXT, text=text
-                                )
-                            case list() as blocks:
-                                for sc in self._streamed_chunks_from_list_content(
-                                    blocks, chunk_counter, is_final_round
-                                ):
-                                    if sc.type == StreamChunkType.TEXT:
-                                        result.collected_text.append(sc.text)
-                                    elif sc.type == StreamChunkType.REASONING:
-                                        result.collected_thinking.append(sc.text)
-                                    yield sc
-                            case str():
-                                pass
-                            case _:
-                                logger.debug(
-                                    "Ignoring chunk with unexpected content type: %s",
-                                    type(chunk.content).__name__,
-                                )
-
-                    chunk_counter += 1
+            async with aclosing(
+                collect_model_stream(
+                    stream=self._invoke_llm(
+                        messages,
+                        llm_input_values,
+                        tools_map=all_mcp_tools,
+                        is_final_round=is_final_round,
+                        token_counter=token_counter,
+                    ),
+                    result=result,
+                    model_name=self.model,
+                    final_round=is_final_round,
+                    timeout_seconds=constants.TOOL_CALL_ROUND_TIMEOUT,
+                )
+            ) as events:
+                async for event in events:
+                    yield event
         except TimeoutError:
             logger.error(
                 "Timed out waiting for LLM chunks in round %s after %s seconds",
@@ -817,96 +700,6 @@ class LLMExecutionAgent:
                 ),
             )
             result.should_stop = True
-
-    @staticmethod
-    def _enrich_with_tool_metadata(
-        data: dict[str, Any],
-        tool: Optional[StructuredTool],
-    ) -> None:
-        """Add MCP server metadata to a tool_call or tool_result dict in-place.
-
-        Adds ``server_name`` and ``tool_meta`` when available so the UI can
-        associate events with their originating MCP server and preload
-        resources (e.g. MCP Apps iframes).
-        """
-        if tool is None:
-            return
-        tool_metadata = tool.metadata or {}
-        server_name = tool_metadata.get("mcp_server")
-        if server_name:
-            data["server_name"] = server_name
-        tool_meta = tool_metadata.get("_meta")
-        if tool_meta:
-            data["tool_meta"] = tool_meta
-
-    def _tool_result_chunk_for_message(
-        self,
-        *,
-        tool_call_message: ToolMessage,
-        raw_tool_call_message: ToolMessage | None = None,
-        tool_name: str,
-        tool: Optional[StructuredTool],
-        round_index: int,
-    ) -> tuple[int, StreamedChunk]:
-        """Convert a ToolMessage into a streamed tool_result chunk.
-
-        Returns:
-            A tuple of (token_count_for_tool_content, streamed_tool_result_chunk).
-        """
-        content_token_count = tool_call_message.additional_kwargs.get("token_count")
-        if content_token_count is None:
-            model_content = str(tool_call_message.content)
-            if tool_call_message.name is not None:
-                model_content = _wrap_tool_output(model_content, tool_call_message.name)
-            content_token_count = self._tracker.count_tokens(model_content)
-
-        event_message = raw_tool_call_message or tool_call_message
-        was_truncated = event_message.additional_kwargs.get("truncated", False)
-        base_status = event_message.status
-        tool_status = "truncated" if was_truncated else base_status
-        has_meta = bool(
-            isinstance(tool.metadata, dict) and tool.metadata.get("_meta")
-            if tool is not None
-            else False
-        )
-
-        logger.debug(
-            json.dumps(
-                {
-                    "event": "tool_result",
-                    "tool_id": tool_call_message.tool_call_id,
-                    "tool_name": tool_name,
-                    "status": tool_status,
-                    "truncated": was_truncated,
-                    "has_meta": has_meta,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-
-        tool_result_data: dict[str, Any] = {
-            "id": tool_call_message.tool_call_id,
-            "name": tool_name,
-            "status": tool_status,
-            "content": event_message.content,
-            "type": StreamChunkType.TOOL_RESULT.value,
-            "round": round_index,
-        }
-        if event_message.additional_kwargs.get("redacted"):
-            for key in ("redacted", "redacted_count", "redaction_counts"):
-                tool_result_data[key] = event_message.additional_kwargs[key]
-        structured_content = event_message.additional_kwargs.get("structured_content")
-        if structured_content:
-            tool_result_data["structured_content"] = structured_content
-        ref_docs = event_message.additional_kwargs.get("referenced_documents")
-        if ref_docs:
-            tool_result_data["referenced_documents"] = ref_docs
-        self._enrich_with_tool_metadata(tool_result_data, tool)
-
-        return content_token_count, StreamedChunk(
-            type=StreamChunkType.TOOL_RESULT, data=tool_result_data
-        )
 
     async def _inspect_tool_result(
         self,
@@ -1053,12 +846,10 @@ class LLMExecutionAgent:
         self._audit_tool_result(message, audit_span, content)
         return None
 
-    def _raise_round_inspection_failure(
+    def _record_round_inspection_failure(
         self, inspection_errors: list[Exception]
     ) -> None:
-        """Fail the complete round after every executed call has completed."""
-        if not inspection_errors:
-            return
+        """Record why the round failed on the current audit span."""
         if self._audit_ctx:
             for error in inspection_errors:
                 if not isinstance(error, ToolResultInspectionError):
@@ -1069,7 +860,6 @@ class LLMExecutionAgent:
                     else "classifier_error"
                 )
                 get_current_span().set_status(StatusCode.ERROR, error_type)
-        raise inspection_errors[0]
 
     @staticmethod
     def _is_inspection_exempt_tool(tool_name: str, tool: StructuredTool | None) -> bool:
@@ -1100,7 +890,7 @@ class LLMExecutionAgent:
                 output_content=content,
             )
 
-    async def _process_tool_calls_for_round(  # noqa: C901  # pylint: disable=R0912,R0915
+    async def _process_tool_calls_for_round(
         self,
         *,
         round_index: int,
@@ -1120,160 +910,22 @@ class LLMExecutionAgent:
                 duplicate_tool_names,
             )
         )
-        if not tool_call_definitions and not skipped_tool_messages:
-            logger.warning(
-                "No executable tools resolved from tool calls in round %s", round_index
-            )
-            return
-
-        if all_chunks:
-            accumulated = all_chunks[0]
-            for c in all_chunks[1:]:
-                accumulated += c  # type: ignore [assignment]
-            ai_tool_call_message = AIMessage(
-                content=accumulated.content,
+        async with aclosing(
+            execute_tool_round(
+                round_index=round_index,
                 tool_calls=tool_calls,
-                additional_kwargs=accumulated.additional_kwargs,
+                tool_call_definitions=tool_call_definitions,
+                skipped_tool_messages=skipped_tool_messages,
+                all_chunks=all_chunks,
+                all_tools_dict=all_tools_dict,
+                messages=messages,
+                tracker=self._tracker,
+                streaming=self.streaming,
+                audit_ctx=self._audit_ctx,
+                inspect_result=self._inspect_tool_result,
+                on_inspection_failure=self._record_round_inspection_failure,
+                offload_manager=offload_manager,
             )
-        else:
-            ai_tool_call_message = AIMessage(
-                content="", type="ai", tool_calls=tool_calls
-            )
-        messages.append(ai_tool_call_message)
-
-        ai_content_text = (
-            json.dumps(ai_tool_call_message.content)
-            if isinstance(ai_tool_call_message.content, list)
-            else str(ai_tool_call_message.content)
-        )
-        ai_message_tokens = self._tracker.count_tokens(
-            ai_content_text + json.dumps(tool_calls)
-        )
-        self._tracker.charge(TokenCategory.AI_ROUND, ai_message_tokens)
-
-        tool_id_to_name: dict[str, str] = {
-            str(tc.get("id", "")): str(tc.get("name", "unknown")) for tc in tool_calls
-        }
-
-        for tool_call in tool_calls:
-            enriched: dict[str, Any] = {**tool_call}
-            tool_name = str(tool_call.get("name", "unknown"))
-            resolved_tool = all_tools_dict.get(tool_name)
-            self._enrich_with_tool_metadata(enriched, resolved_tool)
-            logger.debug(
-                json.dumps(
-                    {
-                        "event": "tool_call",
-                        "tool_name": tool_name,
-                        "arguments": tool_call.get("args", {}),
-                        "tool_id": tool_call.get("id", "unknown"),
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-            yield StreamedChunk(type=StreamChunkType.TOOL_CALL, data=enriched)
-
-        tool_calls_messages: list[ToolMessage] = []
-        tool_id_to_audit_span: dict[str, Span] = {}
-        inspection_errors: list[Exception] = []
-        remaining = self._tracker.tools_round_budget
-        try:
-            if tool_call_definitions:
-                if remaining < MIN_TOOL_EXECUTION_TOKENS:
-                    logger.warning(
-                        "Skipping %d tool call(s) in round %s due to low remaining tool budget "
-                        "(remaining=%d, minimum_required=%d)",
-                        len(tool_call_definitions),
-                        round_index,
-                        remaining,
-                        MIN_TOOL_EXECUTION_TOKENS,
-                    )
-                    for tool_id, _tool_args, tool in tool_call_definitions:
-                        tool_calls_messages.append(
-                            ToolMessage(
-                                content=(
-                                    f"Tool '{tool.name}' call skipped: remaining tool token budget "
-                                    f"({remaining}) is below minimum required "
-                                    f"({MIN_TOOL_EXECUTION_TOKENS}). "
-                                    "Do not retry this exact tool call."
-                                ),
-                                status="error",
-                                tool_call_id=tool_id,
-                            )
-                        )
-                else:
-                    async for execution_event in execute_tool_calls_stream(
-                        tool_call_definitions,
-                        remaining,
-                        streaming=self.streaming,
-                        offload_manager=offload_manager,
-                        audit_ctx=self._audit_ctx,
-                        inspect_result=self._inspect_tool_result,
-                    ):
-                        match execution_event.event:
-                            case StreamChunkType.APPROVAL_REQUIRED:
-                                yield StreamedChunk(
-                                    type=StreamChunkType.APPROVAL_REQUIRED,
-                                    data=execution_event.data,
-                                )
-                            case StreamChunkType.TOOL_RESULT:
-                                tool_calls_messages.append(execution_event.data)
-                                if execution_event.inspection_error is not None:
-                                    inspection_errors.append(
-                                        execution_event.inspection_error
-                                    )
-                                if execution_event.audit_span is not None:
-                                    tool_id_to_audit_span[
-                                        execution_event.data.tool_call_id
-                                    ] = execution_event.audit_span
-                            case _:
-                                logger.warning(
-                                    "Ignoring unexpected tool execution event: %s",
-                                    execution_event,
-                                )
-
-            self._raise_round_inspection_failure(inspection_errors)
-            raw_tool_messages_by_id = {
-                message.tool_call_id: message
-                for message in skipped_tool_messages + tool_calls_messages
-            }
-            all_tool_messages = skipped_tool_messages + tool_calls_messages
-            if remaining > 0:
-                all_tool_messages = enforce_tool_token_budget(
-                    all_tool_messages, remaining, self._tracker.token_handler
-                )
-        finally:
-            for audit_span in tool_id_to_audit_span.values():
-                if audit_span.is_recording():
-                    audit_span.end()
-
-        model_tool_messages = [
-            (
-                message.model_copy(
-                    update={
-                        "content": _wrap_tool_output(str(message.content), message.name)
-                    }
-                )
-                if message.name is not None
-                else message
-            )
-            for message in all_tool_messages
-        ]
-        messages.extend(model_tool_messages)
-
-        for tool_call_message in all_tool_messages:
-            tool_name = tool_id_to_name.get(tool_call_message.tool_call_id, "unknown")
-            content_token_count, tool_result_chunk = (
-                self._tool_result_chunk_for_message(
-                    tool_call_message=tool_call_message,
-                    raw_tool_call_message=raw_tool_messages_by_id.get(
-                        tool_call_message.tool_call_id
-                    ),
-                    tool_name=tool_name,
-                    tool=all_tools_dict.get(tool_name),
-                    round_index=round_index,
-                )
-            )
-            self._tracker.charge(TokenCategory.TOOL_RESULT, content_token_count)
-            yield tool_result_chunk
+        ) as events:
+            async for event in events:
+                yield event

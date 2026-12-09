@@ -155,12 +155,12 @@ def test_streaming_approval_always_emits_approval_and_rejection(_setup) -> None:
             return_value=1000,
         ),
         patch(
-            "ols.src.tools.tools.config.tools_approval.approval_type",
+            "ols.core.tools.config.tools_approval.approval_type",
             ApprovalType.ALWAYS,
         ),
-        patch("ols.src.tools.tools.config.tools_approval.approval_timeout", 1),
+        patch("ols.core.tools.config.tools_approval.approval_timeout", 1),
         patch(
-            "ols.src.tools.tools.get_approval_decision",
+            "ols.core.tools.get_approval_decision",
             new=AsyncMock(return_value="rejected"),
         ),
     ):
@@ -195,11 +195,11 @@ def test_streaming_approval_never_skips_approval_and_executes(_setup) -> None:
             return_value=1000,
         ),
         patch(
-            "ols.src.tools.tools.config.tools_approval.approval_type",
+            "ols.core.tools.config.tools_approval.approval_type",
             ApprovalType.NEVER,
         ),
         patch(
-            "ols.src.tools.tools.get_approval_decision",
+            "ols.core.tools.get_approval_decision",
             new=AsyncMock(
                 side_effect=AssertionError("approval wait should not be called")
             ),
@@ -246,12 +246,12 @@ def test_streaming_approval_tool_annotations_mixed_tools(_setup) -> None:
             return_value=1000,
         ),
         patch(
-            "ols.src.tools.tools.config.tools_approval.approval_type",
+            "ols.core.tools.config.tools_approval.approval_type",
             ApprovalType.TOOL_ANNOTATIONS,
         ),
-        patch("ols.src.tools.tools.config.tools_approval.approval_timeout", 1),
+        patch("ols.core.tools.config.tools_approval.approval_timeout", 1),
         patch(
-            "ols.src.tools.tools.get_approval_decision",
+            "ols.core.tools.get_approval_decision",
             new=AsyncMock(return_value="rejected"),
         ),
     ):

@@ -90,13 +90,13 @@ Request → load_llm() → LLMProvider.__init__()
 All providers changed from `self.provider_config.credentials` to
 `self.provider_config.get_credentials()`:
 
-- `ols/src/llms/providers/openai.py`
-- `ols/src/llms/providers/azure_openai.py`
-- `ols/src/llms/providers/watsonx.py`
-- `ols/src/llms/providers/rhoai_vllm.py`
-- `ols/src/llms/providers/rhelai_vllm.py`
-- `ols/src/llms/providers/google_vertex.py` (both Gemini and Anthropic)
-- `ols/src/llms/providers/bedrock.py`
+- `ols/core/providers/openai.py`
+- `ols/core/providers/azure_openai.py`
+- `ols/core/providers/watsonx.py`
+- `ols/core/providers/rhoai_vllm.py`
+- `ols/core/providers/rhelai_vllm.py`
+- `ols/core/providers/google_vertex.py` (both Gemini and Anthropic)
+- `ols/core/providers/bedrock.py`
 
 ### Tests (9 new tests)
 

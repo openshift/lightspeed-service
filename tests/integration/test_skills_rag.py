@@ -7,7 +7,7 @@ for semantically meaningful queries using a real sentence-transformer model.
 import pytest
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
-from ols.src.skills.skills_rag import Skill, SkillsRAG
+from ols.core.skills.skills_rag import Skill, SkillsRAG
 
 _MODEL = "sentence-transformers/all-mpnet-base-v2"
 

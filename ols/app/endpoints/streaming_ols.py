@@ -10,8 +10,10 @@ import time
 from contextlib import ExitStack, nullcontext
 from typing import Any, AsyncGenerator, Generator, Optional, Union
 
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
+from starlette.types import Send
 
 from ols import config, constants
 from ols.app.endpoints.ols import (
@@ -50,6 +52,20 @@ from ols.utils.audit_logger import AuditContext
 from ols.utils.token_handler import PromptTooLongError
 
 logger = logging.getLogger(__name__)
+
+
+class _ClosingStreamingResponse(StreamingResponse):
+    """Close the response iterator in the task that streamed it."""
+
+    async def stream_response(self, send: Send) -> None:
+        """Close the stream when a send fails or the client disconnects."""
+        try:
+            await super().stream_response(send)
+        finally:
+            if isinstance(self.body_iterator, AsyncGenerator):
+                with CancelScope(shield=True):
+                    await self.body_iterator.aclose()
+
 
 router = APIRouter(tags=["streaming_query"])
 auth_dependency = get_auth_dependency(config.ols_config, virtual_path="/ols-access")
@@ -119,7 +135,7 @@ def conversation_request(
             audit_ctx=processed_request.audit_ctx,
         )
 
-        return StreamingResponse(
+        return _ClosingStreamingResponse(
             response_processing_wrapper(
                 summarizer_response,
                 processed_request.user_id,
@@ -638,4 +654,7 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                     {"event": "error", "data": {"response": msg, "cause": ""}}
                 )
     finally:
-        exit_stack.close()
+        try:
+            await generator.aclose()
+        finally:
+            exit_stack.close()

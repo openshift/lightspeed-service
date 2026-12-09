@@ -282,18 +282,27 @@ def test_malicious_tool_result_fails_closed_without_leaking_content(
                 "The streaming inspection request did not return an SSE response"
             )
         events = _read_sse_events(response.text)
-        tool_calls = [event for event in events if event.get("event") == "tool_call"]
-        if not any(
-            call.get("data", {}).get("name") == tool_name for call in tool_calls
-        ):
-            pytest.fail("The stream did not emit the malicious tool call")
+        malicious_calls = [
+            event["data"]
+            for event in events
+            if event.get("event") == "tool_call"
+            and event.get("data", {}).get("name") == tool_name
+        ]
+        malicious_call_ids = {call.get("id") for call in malicious_calls}
+        if not malicious_call_ids or not all(malicious_call_ids):
+            pytest.fail("The stream did not emit an identifiable malicious tool call")
         errors = [event for event in events if event.get("event") == "error"]
         if not any(
             event.get("data", {}).get("response") == TOOL_RESULT_SAFETY_FAILURE_MESSAGE
             for event in errors
         ):
             pytest.fail("The stream did not emit the fixed inspection failure")
-        if any(event.get("event") == "tool_result" for event in events):
+        # Results from earlier successful rounds may already be in the stream.
+        if any(
+            event.get("event") == "tool_result"
+            and event.get("data", {}).get("id") in malicious_call_ids
+            for event in events
+        ):
             pytest.fail("The stream emitted a rejected tool result")
         response_text = response.text
 

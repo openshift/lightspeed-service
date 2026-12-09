@@ -39,17 +39,17 @@ OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app
 | `src/cache/postgres_cache.py` | PostgreSQL-backed cache using SQLAlchemy/psycopg2. |
 | `src/cache/cache_error.py` | `CacheError` exception class. |
 | `src/llms/llm_loader.py` | `load_llm(provider, model, generic_llm_params)` -- resolves provider config, looks up the provider class in `LLMProvidersRegistry`, instantiates it, and calls `.load()` to return a LangChain LLM. Also defines `resolve_provider_config()` and error classes (`LLMConfigurationError`, `UnknownProviderError`, `UnsupportedProviderError`, `ModelConfigMissingError`). |
-| `src/llms/providers/registry.py` | `LLMProvidersRegistry` -- class-level dict mapping provider type strings to `LLMProvider` subclasses. `@register_llm_provider_as("type")` decorator for self-registration. |
-| `src/llms/providers/provider.py` | `LLMProvider(AbstractLLMProvider)` base class. Handles generic-to-provider parameter remapping, parameter validation against allowed parameter sets, dev config overrides, and HTTPX client construction (TLS, proxy, custom certificate stores). |
-| `src/llms/providers/openai.py` | OpenAI provider implementation. |
-| `src/llms/providers/azure_openai.py` | Azure OpenAI provider implementation. |
-| `src/llms/providers/watsonx.py` | IBM WatsonX provider implementation. |
-| `src/llms/providers/rhoai_vllm.py` | Red Hat OpenShift AI vLLM provider. |
-| `src/llms/providers/rhelai_vllm.py` | RHEL AI vLLM provider. |
-| `src/llms/providers/google_vertex.py` | Google Vertex AI. Registers both `google_vertex` (Gemini via `ChatGoogleGenerativeAI`) and `google_vertex_anthropic` (Claude via `ChatAnthropicVertex`). |
-| `src/llms/providers/bedrock.py` | AWS Bedrock provider (Mantle gateway). Routes to `ChatBedrockConverse` (anthropic.*) or `ChatOpenAI` (openai.* / others) by model prefix; supports bearer-token and IAM/STS auth. |
-| `src/llms/providers/fake_provider.py` | Fake provider for testing and load testing. |
-| `src/llms/providers/utils.py` | Shared provider helpers (e.g. `VERTEX_AI_OAUTH_SCOPES` and credential parsing utilities). |
+| `core/providers/registry.py` | `LLMProvidersRegistry` -- class-level dict mapping provider type strings to `LLMProvider` subclasses. `@register_llm_provider_as("type")` decorator for self-registration. |
+| `core/providers/provider.py` | `LLMProvider(AbstractLLMProvider)` base class. Handles generic-to-provider parameter remapping, parameter validation against allowed parameter sets, dev config overrides, and HTTPX client construction (TLS, proxy, custom certificate stores). |
+| `core/providers/openai.py` | OpenAI provider implementation. |
+| `core/providers/azure_openai.py` | Azure OpenAI provider implementation. |
+| `core/providers/watsonx.py` | IBM WatsonX provider implementation. |
+| `core/providers/rhoai_vllm.py` | Red Hat OpenShift AI vLLM provider. |
+| `core/providers/rhelai_vllm.py` | RHEL AI vLLM provider. |
+| `core/providers/google_vertex.py` | Google Vertex AI. Registers both `google_vertex` (Gemini via `ChatGoogleGenerativeAI`) and `google_vertex_anthropic` (Claude via `ChatAnthropicVertex`). |
+| `core/providers/bedrock.py` | AWS Bedrock provider (Mantle gateway). Routes to `ChatBedrockConverse` (anthropic.*) or `ChatOpenAI` (openai.* / others) by model prefix; supports bearer-token and IAM/STS auth. |
+| `core/providers/fake_provider.py` | Fake provider for testing and load testing. |
+| `core/providers/utils.py` | Shared provider helpers (e.g. `VERTEX_AI_OAUTH_SCOPES` and credential parsing utilities). |
 | `src/prompts/prompts.py` | System prompt templates (`QUERY_SYSTEM_INSTRUCTION`, `TROUBLESHOOTING_SYSTEM_INSTRUCTION`). |
 | `src/prompts/prompt_generator.py` | `GeneratePrompt` class that assembles `ChatPromptTemplate` from query, RAG context, history, system prompt, tool-calling flag, mode, cluster version, and optional skill content. |
 | `src/query_helpers/query_helper.py` | `QueryHelper` base class for all query processing. Resolves provider/model defaults, selects system prompt by mode (`ask` or `troubleshooting`), and stores the LLM loader callable. |
@@ -67,11 +67,11 @@ OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app
 | `src/rag/hybrid_rag.py` | Hybrid RAG retrieval logic. |
 | `src/rag/stop_words.py` | `ENGLISH_STOP_WORDS` -- inlined English stop-word set for hybrid RAG tokenization (avoids an NLTK dependency). |
 | `src/rag_index/index_loader.py` | `IndexLoader` -- loads LlamaIndex vector indexes from configured reference content paths. Provides `get_retriever()` and `embed_model` for reuse. Excluded from MyPy type checking. |
-| `src/rag_index/rhokp_mcp.py` | Dedicated RHOKP MCP docs-search adapter. Discovers and caches RHOKP's native `search` tool, applies cluster-derived product/version filters, and maps citation URLs into OLS references. |
-| `src/skills/skills_rag.py` | `SkillsRAG` -- hybrid BM25 + vector retrieval for skill selection. `load_skills_from_directory()` parses skill files with YAML frontmatter. |
-| `src/tools/tools.py` | `execute_tool_calls_stream()` -- runs resolved MCP tool calls with token budget enforcement and approval flow. `enforce_tool_token_budget()` truncates tool outputs that exceed remaining budget. |
+| `core/rhokp_mcp.py` | Dedicated RHOKP MCP docs-search adapter. Discovers and caches RHOKP's native `search` tool, applies cluster-derived product/version filters, and maps citation URLs into OLS references. |
+| `core/skills/skills_rag.py` | `SkillsRAG` -- hybrid BM25 + vector retrieval for skill selection. `load_skills_from_directory()` parses skill files with YAML frontmatter. |
+| `core/tools.py` | `execute_tool_calls_stream()` -- runs resolved MCP tool calls with token budget enforcement and approval flow. `enforce_tool_token_budget()` truncates tool outputs that exceed remaining budget. |
 | `src/tools/offloaded_content.py` | Offloads oversized tool outputs to disk (search + read retrieval) instead of inlining them into the prompt. `cleanup_offload_storage()` clears the offload directory at startup (called from `app/main.py`). Storage path from `ols_config.offload_storage_path`. |
-| `src/tools/approval.py` | `PendingApprovalStoreBase` and `create_pending_approval_store()` -- human-in-the-loop tool approval infrastructure. |
+| `core/approval.py` | `PendingApprovalStoreBase` and `create_pending_approval_store()` -- human-in-the-loop tool approval infrastructure. |
 | `src/tools/tools_rag/hybrid_tools_rag.py` | `ToolsRAG` -- hybrid BM25 + vector retrieval (using qdrant-client and rank-bm25) for filtering MCP tools by query relevance before sending to the LLM. |
 | `src/ui/gradio_ui.py` | `GradioUI` -- optional development UI that mounts a Gradio interface onto the FastAPI app. |
 | `src/config_status/config_status.py` | `extract_config_status()` and `store_config_status()` for telemetry about the active configuration. |
@@ -84,8 +84,8 @@ OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app
 | `utils/logging_configurator.py` | `configure_logging()` -- sets up Python logging from config. |
 | `utils/ssl.py` | `get_ssl_version()` and `get_ciphers()` -- resolves TLS security profile settings for Uvicorn. |
 | `utils/tls.py` | TLS utility functions for provider-level HTTPX clients: `ciphers_as_string()`, `min_tls_version()`, `ssl_tls_version()`. |
-| `src/redaction/query_filters.py` | `QueryFiltersRedactor` -- compiles administrator-defined query filters into a sequential ruleset once per cached redactor; applies `src/redaction/engine.py` to queries and attachments. Configuration reload invalidates the cached redactor. No built-in MCP rules are added to query filters. |
-| `src/redaction/tool_output.py` | Sanitize bounded tool text, structured projections, and references; return replacement metadata only for changed results. Used after execution size guards and before tool-result events, inspection, audit, or SSE. |
+| `src/redaction/query_filters.py` | `QueryFiltersRedactor` -- compiles administrator-defined query filters into a sequential ruleset once per cached redactor; applies `core/redaction/engine.py` to queries and attachments. Configuration reload invalidates the cached redactor. No built-in MCP rules are added to query filters. |
+| `core/redaction/tool_output.py` | Sanitize bounded tool text, structured projections, and references; return replacement metadata only for changed results. Used after execution size guards and before tool-result events, inspection, audit, or SSE. |
 | `utils/token_handler.py` | `TokenHandler` -- tiktoken-based token counting and RAG context truncation. `TokenBudgetTracker` -- per-request token budget management across categories (prompt, RAG, history, skill, tool definitions, tool results, AI rounds). `PromptTooLongError` exception. |
 | `utils/mcp_utils.py` | `build_mcp_config()` and `get_mcp_tools()` -- resolves MCP server configurations, applies tool filtering via `ToolsRAG`, and fetches tools from MCP servers using `langchain-mcp-adapters`. |
 | `utils/suid.py` | UUID generation and conversation-ID validation (`check_suid`); bounded opaque user-ID validation (`check_user_id`, `USER_ID_MAX_LENGTH`). |
@@ -103,10 +103,6 @@ OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app
 |---|---|
 | `runners/uvicorn.py` | `start_uvicorn(config)` -- configures and starts Uvicorn with `workers=1`, TLS settings from config, host/port selection, and log level. Entry point string is `"ols.app.main:app"`. |
 | `runners/quota_scheduler.py` | `start_quota_scheduler(config)` -- spawns a daemon thread that periodically revokes/resets expired quotas in PostgreSQL via `INCREASE_QUOTA_STATEMENT` and `RESET_QUOTA_STATEMENT`. |
-
-### `ols/plugins/` -- Plugin system
-
-`plugins/__init__.py` provides `_import_modules_from_dir()` which dynamically imports all `.py` files from a given directory. Currently a placeholder; providers and tools are not yet migrated to this system.
 
 ### `ols/customize/` -- Customization hooks
 
@@ -220,7 +216,7 @@ Lazy properties with manual caching (resettable on reload): `conversation_cache`
 
 Lazy properties with `@cached_property` (cleared by deleting from `__dict__` on reload): `mcp_servers_dict`, `tools_rag`, `skills_rag`.
 
-### LLM Provider Registry (`ols/src/llms/providers/registry.py`)
+### LLM Provider Registry (`ols/core/providers/registry.py`)
 
 `LLMProvidersRegistry` is a class with a `ClassVar[dict]` mapping provider type strings to `LLMProvider` subclasses. Providers self-register using the `@register_llm_provider_as("type")` decorator. `llm_loader.load_llm()` looks up the registry, instantiates the provider, and calls `.load()` to get a LangChain `BaseChatModel` or `LLM`.
 
@@ -273,13 +269,13 @@ Two middleware functions registered via `@app.middleware("")`, plus one class-ba
 
 - `src/query_helpers/docs_summarizer.py` imports from `src/prompts/`, `src/tools/`, `src/auth/k8s`
 - `src/query_helpers/query_helper.py` imports `load_llm` from `src/llms/llm_loader`
-- `src/llms/llm_loader.py` imports `LLMProvidersRegistry` from `src/llms/providers/registry`
+- `src/llms/llm_loader.py` imports `LLMProvidersRegistry` from `core/providers/registry`
 
 ### src -> utils
 
 - `src/query_helpers/docs_summarizer.py` imports `TokenHandler`, `TokenBudgetTracker` from `utils/token_handler`
 - `src/query_helpers/docs_summarizer.py` imports `mcp_utils` from `utils/`
-- `src/llms/providers/provider.py` imports `tls` from `utils/`
+- `core/providers/provider.py` imports `tls` from `utils/`
 
 ### utils/config.py -> src (lazy imports)
 
@@ -333,4 +329,4 @@ The ASGI entry point is `ols.app.main:app`. The build system uses `hatchling` wi
 
 ### Pending approval store uses deferred import
 
-`AppConfig.pending_approval_store` uses an inline import (`from ols.src.tools.approval import create_pending_approval_store`) to avoid circular imports. This is one of the few places in the codebase where inline imports are used intentionally.
+`AppConfig.pending_approval_store` uses an inline import (`from ols.core.approval import create_pending_approval_store`) to avoid circular imports. This is one of the few places in the codebase where inline imports are used intentionally.
