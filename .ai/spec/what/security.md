@@ -14,6 +14,8 @@ The service must protect customer data, enforce transport-layer encryption, reda
 6. The service must support certificate rotation: when certificates change on disk, the service must pick up the new certificates on restart or configuration reload.
 7. The private key password must be read from a file referenced by `ols_config.tls_config.tls_key_password_path`, never stored as a plaintext value in configuration.
 8. The service's TLS endpoint configuration must be verifiable by automated TLS scanning tools (`make tls-scan`). CI gating is planned (OLS-2866, OLS-3353).
+8a. [PLANNED: OLS-4170] The FastAPI/Uvicorn HTTPS API endpoint must be included in product-wide ML-KEM/PQC validation defined by parent `ols/.ai/spec/what/pqc-tls.md`. Validation must use the deployed container image and record the Python `ssl` / UBI OpenSSL dependency that determines ML-KEM support.
+8b. [PLANNED: OLS-4170] Service-ca certificate issuance does not by itself prove ML-KEM support for the Python endpoint. If the UBI OpenSSL version lacks ML-KEM, the gap is tracked as a base-image/runtime dependency rather than worked around in service application code.
 
 ### FIPS compliance
 
@@ -21,6 +23,7 @@ The service must protect customer data, enforce transport-layer encryption, reda
 10. Container images must be built on FIPS-compatible base images.
 11. The build and CI pipeline must verify FIPS compliance and reject non-compliant builds.
 12. FIPS mode is not required by default but must be fully functional when enforced by the platform.
+12a. [PLANNED: OLS-4170] PQC ML-KEM and FIPS are mutually exclusive until the UBI/OpenSSL stack supports both together, currently expected with UBI 10. The service must continue to preserve FIPS-capable operation; non-FIPS ML-KEM validation must not be presented as FIPS evidence.
 
 ### PII redaction
 
@@ -122,4 +125,5 @@ The service must protect customer data, enforce transport-layer encryption, reda
 
 ## Planned Changes
 
+- [PLANNED: OLS-4170] Validate the FastAPI/Uvicorn HTTPS endpoint for ML-KEM/PQC support using deployed-image `tls-scanner` evidence and document the Python/OpenSSL runtime dependency plus FIPS mutual exclusion.
 - [PLANNED: OLS-2717] Enable TLS on openshift-mcp-server connections.
