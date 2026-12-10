@@ -17,7 +17,9 @@ EXPECTED_MISSING=(
     # (extras, conditional markers, RHOAI overrides)
     cloudpickle
     httpx2_jsfetch
-    # opentelemetry_exporter_otlp_common removed: now present in hash files
+    # meteorjson: required by langgraph-sdk 0.4.16 (uv.lock) but RHOAI ships
+    # langgraph-sdk 0.4.14 which does not depend on it.
+    meteorjson
 )
 
 log() { echo "==> $*"; }
