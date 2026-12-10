@@ -170,8 +170,6 @@ langgraph-checkpoint==4.3.2 \
     --hash=sha256:0eb2108d915809f5d19673d80f56d4d95f066d291532ac71f75961095da11552
 langgraph-prebuilt==1.1.3 \
     --hash=sha256:19f7f5ff06f2fb4652e110e65eeddb8b7f75f1c235c831c8bef32f17092dd577
-langgraph-sdk==0.4.14 \
-    --hash=sha256:76f150893599903210a4d2b3f4fab6cc1bef261dd503292d7463dda0184eb089
 langsmith==0.16.9 \
     --hash=sha256:6630bcbc76af9cb26da66e634c421d3ea78fbde67d090043cbe9b330cf656528
 llama-index==0.14.23 \

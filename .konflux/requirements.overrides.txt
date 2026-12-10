@@ -44,3 +44,5 @@ uvicorn==0.51.0
 google-genai==2.12.1
 # prevent silent downgrade to RHOAI 3.5 wheel (0.60.1); drop once RHOAI 3.6 index adopted
 json-repair>=0.64.1
+# pin UP to match dev — RHOAI 3.5 has 0.4.14; drop once RHOAI index catches up
+langgraph-sdk>=0.4.16

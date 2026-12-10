@@ -7,8 +7,8 @@ bottleneck==1.6.1 \
     --hash=sha256:d87fd88e01132b7211131c3d12c242e6f30e36fc95786c97d97c74ae26d4c421
 google-cloud-aiplatform==2.12.0 \
     --hash=sha256:0ecb4013864c477df8a21103a308695490208c98216ae564e3c85223bace39c3
-google-cloud-bigquery==3.47.1 \
-    --hash=sha256:b8ff7ecdb16a3897fceaa972b164ee772a303442fb413e65703ce8d378e54db2
+google-cloud-bigquery==3.47.2 \
+    --hash=sha256:5d888b9b04bb8390b78ab4ea684033900988d5b88ae297175cfad0040f223cc1
 google-cloud-resource-manager==1.19.0 \
     --hash=sha256:68e5d28ed9091ab1adf04a77876b09d553e97a440fba78163f6ce2b5fe5f2558
 google-cloud-vectorsearch==0.11.6 \
@@ -29,6 +29,10 @@ langchain-ibm==1.1.2 \
     --hash=sha256:ae162e7a8eaaf72a945abc92609638049619691e3f4a7c338b80a360574f0bbc
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
+langgraph-sdk==0.4.16 \
+    --hash=sha256:badefdd0c5751c35ff75404ba212f458605078ebfc2b645b8a31ec238c634217
+meteorjson==3.13.0 \
+    --hash=sha256:0e88f4df859e88580cda521e9c84a22260f35cddd94fe9be91b2938e6ba35cdd
 opentelemetry-exporter-otlp-common==0.66b2 \
     --hash=sha256:06f5a9b88638e310efa1f1d206cdf6b75393e112aba4e174a963416192bd1028
 opentelemetry-exporter-otlp-proto-common==1.45.2 \
