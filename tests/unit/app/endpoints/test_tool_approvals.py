@@ -1,12 +1,12 @@
 """Unit tests for tool approval decision endpoint handlers."""
 
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import pytest
 from fastapi import HTTPException
 
 from ols import config
-from ols.src.tools.approval import ApprovalSetResult
+from ols.core.approval import ApprovalSetResult
 
 # needs to be setup before tool_approvals endpoint is imported
 config.ols_config.authentication_config.module = "k8s"
@@ -35,7 +35,9 @@ async def test_submit_tool_approval_decision_applied(mock_auth):
         )
 
     assert response is None
-    mock_set_decision.assert_called_once_with("approval-1", "test-user-id", True)
+    mock_set_decision.assert_called_once_with(
+        "approval-1", "test-user-id", True, store=ANY
+    )
 
 
 @pytest.mark.asyncio

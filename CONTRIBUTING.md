@@ -501,7 +501,7 @@ For further guidance, see the rest of our codebase, or check sources online. The
 ## Adding a new provider/model
 
 It is possible to create an interface for a new provider. That interface should be
-added into `ols/src/llms/providers/` Then the provider should be registered and
+added into `ols/core/providers/` Then the provider should be registered and
 referenced from `olsconfig.yaml` file the same way as other existing providers.
 
 To add a new provider, follow these steps:

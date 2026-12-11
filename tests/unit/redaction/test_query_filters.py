@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from ols.app.models.config import QueryFilter
-from ols.src.redaction.engine import Redactor as EngineRedactor
+from ols.core.redaction.engine import Redactor as EngineRedactor
 from ols.src.redaction.query_filters import QueryFiltersRedactor
 
 
@@ -89,7 +89,7 @@ def test_query_filters_use_engine_without_recompiling():
         QueryFilter({"name": "word", "pattern": "secret", "replace_with": "hidden"})
     ]
     with patch(
-        "ols.src.redaction.engine.re.compile", wraps=re.compile
+        "ols.core.redaction.engine.re.compile", wraps=re.compile
     ) as compile_regex:
         redactor = QueryFiltersRedactor(filters)
         assert compile_regex.call_count == 1

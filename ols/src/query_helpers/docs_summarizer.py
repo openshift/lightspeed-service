@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 from typing import Any, AsyncGenerator, Coroutine, Optional
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -19,6 +19,11 @@ from ols.app.models.models import (
     SummarizerResponse,
 )
 from ols.constants import GenericLLMParameters
+from ols.core.rhokp_mcp import (
+    get_openshift_docs_tool,
+    initialize_rhokp_mcp,
+)
+from ols.core.skills.skills_rag import create_skill_support_tool
 from ols.src.auth.k8s import CLUSTER_VERSION_UNAVAILABLE, K8sClientSingleton
 from ols.src.prompts.prompt_generator import GeneratePrompt
 from ols.src.query_helpers.history_support import prepare_history
@@ -27,11 +32,6 @@ from ols.src.query_helpers.llm_execution_agent import (
     log_tool_loop_iteration,
 )
 from ols.src.query_helpers.query_helper import QueryHelper
-from ols.src.rag_index.rhokp_mcp import (
-    get_openshift_docs_tool,
-    initialize_rhokp_mcp,
-)
-from ols.src.skills.skills_rag import create_skill_support_tool
 from ols.src.tools.offloaded_content import OffloadManager
 from ols.src.tools.tool_result_inspection import (
     ToolResultClassifier,
@@ -539,17 +539,20 @@ class DocsSummarizer(QueryHelper):
 
         offload_manager = self._create_offload_manager()
         try:
-            async for response in self._llm_agent.execute(
-                messages=messages,
-                llm_input_values=llm_input_values,
-                max_rounds=self._get_max_iterations(),
-                all_mcp_tools=all_mcp_tools,
-                rag_chunks=rag_chunks,
-                truncated=truncated,
-                tool_definitions_tokens=tool_definitions_tokens,
-                offload_manager=offload_manager,
-            ):
-                yield response
+            async with aclosing(
+                self._llm_agent.execute(
+                    messages=messages,
+                    llm_input_values=llm_input_values,
+                    max_rounds=self._get_max_iterations(),
+                    all_mcp_tools=all_mcp_tools,
+                    rag_chunks=rag_chunks,
+                    truncated=truncated,
+                    tool_definitions_tokens=tool_definitions_tokens,
+                    offload_manager=offload_manager,
+                )
+            ) as agent_events:
+                async for response in agent_events:
+                    yield response
         finally:
             if offload_manager is not None:
                 offload_manager.cleanup()

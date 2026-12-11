@@ -64,7 +64,7 @@ def _ensure_cert_bundle() -> None:
 def load_index():
     """Wait for RHOKP MCP and load RAG indexes before accepting requests."""
     if config.ols_config.openshift_docs_mcp is not None:  # pylint: disable=E0606
-        from ols.src.rag_index.rhokp_mcp import (  # pylint: disable=import-outside-toplevel
+        from ols.core.rhokp_mcp import (  # pylint: disable=import-outside-toplevel
             initialize_rhokp_mcp,
         )
 

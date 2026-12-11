@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import runner
-from ols.src.rag_index import rhokp_mcp
+from ols.core import rhokp_mcp
 
 
 def test_load_index_waits_for_rhokp_before_loading_index(

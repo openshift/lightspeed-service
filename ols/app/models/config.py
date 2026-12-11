@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from ols import constants
+from ols.core.approval import ApprovalType
 from ols.utils import checks, tls
 
 HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"])]
@@ -821,14 +822,6 @@ class SkillsConfig(BaseModel):
         le=1.0,
         description="Minimum similarity score to accept a skill match",
     )
-
-
-class ApprovalType(StrEnum):
-    """Approval strategy for tool execution."""
-
-    NEVER = "never"
-    ALWAYS = "always"
-    TOOL_ANNOTATIONS = "tool_annotations"
 
 
 class ToolsApprovalConfig(BaseModel):

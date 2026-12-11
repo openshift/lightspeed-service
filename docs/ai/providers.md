@@ -4,7 +4,7 @@ Read this when adding a new LLM provider or modifying an existing one.
 
 ## Structure
 
-All providers live in `ols/src/llms/providers/`. Each provider is a single file named after the provider type (e.g. `openai.py`, `watsonx.py`).
+All providers live in `ols/core/providers/`. Each provider is a single file named after the provider type (e.g. `openai.py`, `watsonx.py`).
 
 ## Required Steps for a New Provider
 
@@ -22,7 +22,7 @@ SUPPORTED_PROVIDER_TYPES = frozenset({
 
 ### 2. Define allowed parameters
 
-In `ols/src/llms/providers/provider.py`, add a `ProviderParameter` set and a generic-to-LLM parameter mapping:
+In `ols/core/providers/provider.py`, add a `ProviderParameter` set and a generic-to-LLM parameter mapping:
 
 ```python
 MyProviderParameters = {

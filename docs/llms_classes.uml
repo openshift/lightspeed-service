@@ -2,11 +2,11 @@
 skin rose
 
 set namespaceSeparator none
-class "AbstractLLMProvider" as ols.src.llms.providers.provider.AbstractLLMProvider {
+class "AbstractLLMProvider" as ols.core.providers.provider.AbstractLLMProvider {
   default_params
   {abstract}load() -> LLM
 }
-class "AzureOpenAI" as ols.src.llms.providers.azure_openai.AzureOpenAI {
+class "AzureOpenAI" as ols.core.providers.azure_openai.AzureOpenAI {
   credentials : Optional[str]
   default_params
   url : str
@@ -14,45 +14,45 @@ class "AzureOpenAI" as ols.src.llms.providers.azure_openai.AzureOpenAI {
   resolve_access_token(azure_config: AzureOpenAIConfig) -> Optional[str]
   retrieve_access_token(azure_config: AzureOpenAIConfig) -> Optional[AccessToken]
 }
-class "FakeProvider" as ols.src.llms.providers.fake_provider.FakeProvider {
+class "FakeProvider" as ols.core.providers.fake_provider.FakeProvider {
   default_params
   load() -> LLM
 }
 class "<color:red>LLMConfigurationError</color>" as ols.src.llms.llm_loader.LLMConfigurationError {
 }
-class "LLMProvider" as ols.src.llms.providers.provider.LLMProvider {
+class "LLMProvider" as ols.core.providers.provider.LLMProvider {
   model : str
   params : dict
   provider_config : ProviderConfig
 }
-class "LLMProvidersRegistry" as ols.src.llms.providers.registry.LLMProvidersRegistry {
+class "LLMProvidersRegistry" as ols.core.providers.registry.LLMProvidersRegistry {
   llm_providers
   register(provider_type: str, llm_provider: Callable) -> None
 }
 class "<color:red>ModelConfigMissingError</color>" as ols.src.llms.llm_loader.ModelConfigMissingError {
 }
-class "OpenAI" as ols.src.llms.providers.openai.OpenAI {
+class "OpenAI" as ols.core.providers.openai.OpenAI {
   credentials : Optional[str]
   default_params
   url : str
   load() -> LLM
 }
-class "ProviderParameter" as ols.src.llms.providers.provider.ProviderParameter {
+class "ProviderParameter" as ols.core.providers.provider.ProviderParameter {
   name : str
 }
-class "RHELAIVLLM" as ols.src.llms.providers.rhelai_vllm.RHELAIVLLM {
+class "RHELAIVLLM" as ols.core.providers.rhelai_vllm.RHELAIVLLM {
   credentials : Optional[str]
   default_params
   url : str
   load() -> LLM
 }
-class "RHOAIVLLM" as ols.src.llms.providers.rhoai_vllm.RHOAIVLLM {
+class "RHOAIVLLM" as ols.core.providers.rhoai_vllm.RHOAIVLLM {
   credentials : Optional[str]
   default_params
   url : str
   load() -> LLM
 }
-class "TokenCache" as ols.src.llms.providers.azure_openai.TokenCache {
+class "TokenCache" as ols.core.providers.azure_openai.TokenCache {
   access_token : Optional[str]
   expires_on : int
 }
@@ -60,7 +60,7 @@ class "<color:red>UnknownProviderError</color>" as ols.src.llms.llm_loader.Unkno
 }
 class "<color:red>UnsupportedProviderError</color>" as ols.src.llms.llm_loader.UnsupportedProviderError {
 }
-class "Watsonx" as ols.src.llms.providers.watsonx.Watsonx {
+class "Watsonx" as ols.core.providers.watsonx.Watsonx {
   credentials : Optional[str]
   default_params
   project_id : Optional[str]
@@ -70,11 +70,11 @@ class "Watsonx" as ols.src.llms.providers.watsonx.Watsonx {
 ols.src.llms.llm_loader.ModelConfigMissingError --|> ols.src.llms.llm_loader.LLMConfigurationError
 ols.src.llms.llm_loader.UnknownProviderError --|> ols.src.llms.llm_loader.LLMConfigurationError
 ols.src.llms.llm_loader.UnsupportedProviderError --|> ols.src.llms.llm_loader.LLMConfigurationError
-ols.src.llms.providers.azure_openai.AzureOpenAI --|> ols.src.llms.providers.provider.LLMProvider
-ols.src.llms.providers.fake_provider.FakeProvider --|> ols.src.llms.providers.provider.LLMProvider
-ols.src.llms.providers.openai.OpenAI --|> ols.src.llms.providers.provider.LLMProvider
-ols.src.llms.providers.provider.LLMProvider --|> ols.src.llms.providers.provider.AbstractLLMProvider
-ols.src.llms.providers.rhelai_vllm.RHELAIVLLM --|> ols.src.llms.providers.provider.LLMProvider
-ols.src.llms.providers.rhoai_vllm.RHOAIVLLM --|> ols.src.llms.providers.provider.LLMProvider
-ols.src.llms.providers.watsonx.Watsonx --|> ols.src.llms.providers.provider.LLMProvider
+ols.core.providers.azure_openai.AzureOpenAI --|> ols.core.providers.provider.LLMProvider
+ols.core.providers.fake_provider.FakeProvider --|> ols.core.providers.provider.LLMProvider
+ols.core.providers.openai.OpenAI --|> ols.core.providers.provider.LLMProvider
+ols.core.providers.provider.LLMProvider --|> ols.core.providers.provider.AbstractLLMProvider
+ols.core.providers.rhelai_vllm.RHELAIVLLM --|> ols.core.providers.provider.LLMProvider
+ols.core.providers.rhoai_vllm.RHOAIVLLM --|> ols.core.providers.provider.LLMProvider
+ols.core.providers.watsonx.Watsonx --|> ols.core.providers.provider.LLMProvider
 @enduml

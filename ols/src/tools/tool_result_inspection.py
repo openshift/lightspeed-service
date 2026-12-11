@@ -26,6 +26,17 @@ from ols.constants import (
     PROVIDER_GOOGLE_VERTEX_ANTHROPIC,
     PROVIDER_WATSONX,
 )
+
+# Compatibility re-exports of the core exception types.
+# pylint: disable=useless-import-alias
+from ols.core.inspection_errors import (
+    ToolResultInspectionError as ToolResultInspectionError,
+)
+from ols.core.inspection_errors import (
+    ToolResultRejectedError as ToolResultRejectedError,
+)
+
+# pylint: enable=useless-import-alias
 from ols.src.quota.quota_limiter import QuotaLimiter
 from ols.utils.token_handler import TokenHandler
 
@@ -53,19 +64,6 @@ INJECTION_CATEGORIES = (
     "tool_manipulation",
     "unknown",
 )
-
-
-class ToolResultInspectionError(Exception):
-    """Classifier failed after all allowed attempts."""
-
-
-class ToolResultRejectedError(ToolResultInspectionError):
-    """Classifier identified a malicious tool-result chunk."""
-
-    def __init__(self, message: str, category: str | None = None) -> None:
-        """Store the controlled malicious category without result content."""
-        super().__init__(message)
-        self.category = category
 
 
 InjectionCategory = Literal[

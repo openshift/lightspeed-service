@@ -19,6 +19,12 @@ from ols import config, constants
 config.ols_config.authentication_config.module = "k8s"
 
 from ols.app.models.models import StreamChunkType, StreamedChunk  # noqa: E402
+from ols.core.tool_round import tool_result_chunk_for_message  # noqa: E402
+from ols.core.tools import (  # noqa: E402
+    ApprovalRequiredEvent,
+    ToolResultBudgetExceededError,
+    ToolResultEvent,
+)
 from ols.src.prompts import prompts  # noqa: E402
 from ols.src.prompts.prompt_generator import GeneratePrompt  # noqa: E402
 from ols.src.query_helpers.llm_execution_agent import (  # noqa: E402
@@ -31,11 +37,6 @@ from ols.src.quota.quota_exceed_error import QuotaExceedError  # noqa: E402
 from ols.src.tools.tool_result_inspection import (  # noqa: E402
     ToolResultInspectionError,
     ToolResultRejectedError,
-)
-from ols.src.tools.tools import (  # noqa: E402
-    ApprovalRequiredEvent,
-    ToolResultBudgetExceededError,
-    ToolResultEvent,
 )
 from ols.utils.audit_logger import AuditContext, AuditLogger  # noqa: E402
 from ols.utils.token_handler import (  # noqa: E402
@@ -443,7 +444,7 @@ async def test_concurrent_round_audits_only_individually_inspected_results(otel_
 
     with audit_ctx.span("chat mock"):
         with patch(
-            "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+            "ols.core.tool_round.execute_tool_calls_stream",
             side_effect=_fake_execute,
         ):
             with pytest.raises(ToolResultRejectedError):
@@ -517,42 +518,6 @@ def test_resolve_tool_call_definitions_none_args_normalized_to_empty_dict():
     assert definitions[0][0] == "call_none"
     assert definitions[0][1] == {}
     assert definitions[0][2] is tool
-
-
-def test_streamed_chunks_from_list_content_text_and_reasoning():
-    """Test _streamed_chunks_from_list_content extracts text and reasoning chunks."""
-    agent = _make_agent()
-    content: list[object] = [
-        {"type": "text", "text": "hello"},
-        {"type": "reasoning", "summary": [{"text": "thinking"}]},
-        "not-a-dict",
-        {"type": "unknown"},
-        {"type": "text", "text": ""},
-        {"type": "reasoning", "summary": [{"text": ""}, "not-a-dict-part"]},
-    ]
-    chunks = agent._streamed_chunks_from_list_content(
-        content, chunk_counter=10, is_final_round=False
-    )
-    assert len(chunks) == 2
-    assert chunks[0].type == StreamChunkType.TEXT
-    assert chunks[0].text == "hello"
-    assert chunks[1].type == StreamChunkType.REASONING
-    assert chunks[1].text == "thinking"
-
-
-def test_streamed_chunks_from_list_content_multiple_reasoning_parts():
-    """Test _streamed_chunks_from_list_content handles multiple reasoning summary parts."""
-    agent = _make_agent()
-    content = [
-        {"type": "reasoning", "summary": [{"text": "step 1"}, {"text": "step 2"}]},
-    ]
-    chunks = agent._streamed_chunks_from_list_content(
-        content, chunk_counter=0, is_final_round=False
-    )
-    assert len(chunks) == 2
-    assert all(c.type == StreamChunkType.REASONING for c in chunks)
-    assert chunks[0].text == "step 1"
-    assert chunks[1].text == "step 2"
 
 
 @pytest.mark.asyncio
@@ -808,7 +773,7 @@ async def test_process_tool_calls_for_round_propagates_inspection_failure():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         with pytest.raises(ToolResultInspectionError, match="classifier failed"):
@@ -859,7 +824,7 @@ async def test_process_tool_calls_for_round_streams_approval_and_result():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         streamed = [
@@ -916,7 +881,7 @@ async def test_process_tool_calls_inspects_raw_then_wraps_external_result():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         streamed = [
@@ -982,7 +947,7 @@ async def test_process_tool_calls_audits_raw_output_and_delivers_raw_events(otel
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         streamed = [
@@ -1051,7 +1016,7 @@ async def test_process_tool_calls_wraps_external_error_result():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         streamed = [
@@ -1097,7 +1062,7 @@ async def test_process_tool_calls_does_not_wrap_internal_skip_messages():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.MIN_TOOL_EXECUTION_TOKENS",
+        "ols.core.tool_round.MIN_TOOL_EXECUTION_TOKENS",
         100_000,
     ):
         streamed = [
@@ -1143,7 +1108,7 @@ async def test_process_tool_calls_does_not_inspect_non_executed_calls():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.MIN_TOOL_EXECUTION_TOKENS",
+        "ols.core.tool_round.MIN_TOOL_EXECUTION_TOKENS",
         100_000,
     ):
         streamed = [
@@ -1202,7 +1167,7 @@ async def test_process_tool_calls_rejects_round_with_skip_and_unsafe_result():
 
     with (
         patch(
-            "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+            "ols.core.tool_round.execute_tool_calls_stream",
             side_effect=_fake_execute,
         ),
         pytest.raises(ToolResultRejectedError),
@@ -1252,7 +1217,7 @@ async def test_process_tool_calls_raises_deferred_quota_error_after_round():
 
     with (
         patch(
-            "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+            "ols.core.tool_round.execute_tool_calls_stream",
             side_effect=_fake_execute,
         ),
         pytest.raises(QuotaExceedError),
@@ -1287,7 +1252,7 @@ async def test_process_tool_calls_for_round_skipped_only_without_execution():
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         new=AsyncMock(side_effect=AssertionError("executor should not be called")),
     ):
         streamed = [
@@ -1342,7 +1307,7 @@ async def test_process_tool_calls_for_round_ignores_unexpected_execution_event(c
     ]
 
     with patch(
-        "ols.src.query_helpers.llm_execution_agent.execute_tool_calls_stream",
+        "ols.core.tool_round.execute_tool_calls_stream",
         side_effect=_fake_execute,
     ):
         streamed = [
@@ -1378,7 +1343,8 @@ def test_tool_result_chunk_counts_wrapper_but_streams_raw_content():
     wrapped_content = f'<tool_data source="{tool_name}">\n{raw_content}\n</tool_data>'
     expected_tokens = agent._tracker.count_tokens(wrapped_content)
 
-    token_count, chunk = agent._tool_result_chunk_for_message(
+    token_count, chunk = tool_result_chunk_for_message(
+        tracker=agent._tracker,
         tool_call_message=message,
         tool_name=tool_name,
         tool=SampleTool(tool_name),
@@ -1465,7 +1431,8 @@ def test_tool_result_chunk_for_message_preserves_metadata_and_logs_has_meta(capl
         additional_kwargs={"truncated": False},
     )
 
-    _, chunk = agent._tool_result_chunk_for_message(
+    _, chunk = tool_result_chunk_for_message(
+        tracker=agent._tracker,
         tool_call_message=message,
         tool_name=tool.name,
         tool=tool,
@@ -1789,30 +1756,6 @@ async def test_iterate_with_tools_breaks_when_no_tool_calls():
     assert chunks[0].text == "answer"
 
 
-def test_skip_special_chunk_granite_tool_call_sequence():
-    """Test skip_special_chunk filters granite tool-call preamble tokens."""
-    from ols.src.query_helpers.llm_execution_agent import skip_special_chunk
-
-    granite_model = "granite-3.1-8b"
-    expected = ["", "<", "tool", "_", "call", ">"]
-    for counter, text in enumerate(expected):
-        assert skip_special_chunk(
-            text, counter, granite_model, final_round=False
-        ), f"Expected chunk {counter} ('{text}') to be skipped for granite"
-
-    assert not skip_special_chunk("hello", 0, granite_model, final_round=False)
-    assert not skip_special_chunk("<", 0, granite_model, final_round=False)
-    assert not skip_special_chunk("", 0, granite_model, final_round=True)
-
-
-def test_skip_special_chunk_non_granite_never_skips():
-    """Test skip_special_chunk always returns False for non-granite models."""
-    from ols.src.query_helpers.llm_execution_agent import skip_special_chunk
-
-    assert not skip_special_chunk("", 0, "gpt-4o", final_round=False)
-    assert not skip_special_chunk("<", 1, "gpt-4o", final_round=False)
-
-
 @pytest.mark.asyncio
 async def test_execute_emits_end_chunk_with_rag_and_truncated():
     """Test execute yields an END chunk containing rag_chunks and truncated."""
@@ -1842,6 +1785,35 @@ async def test_execute_emits_end_chunk_with_rag_and_truncated():
     assert chunks[1].data["rag_chunks"] is rag_chunks
     assert chunks[1].data["truncated"] is True
     assert "token_counter" in chunks[1].data
+
+
+@pytest.mark.asyncio
+async def test_closing_execute_closes_the_active_loop() -> None:
+    """The public execution stream closes its active child before returning."""
+    from langchain_core.prompts import ChatPromptTemplate
+
+    agent = _make_agent()
+    closed = False
+
+    async def iterate(**kwargs: Any) -> AsyncGenerator[StreamedChunk, None]:
+        nonlocal closed
+        try:
+            yield StreamedChunk(type=StreamChunkType.TEXT, text="response")
+        finally:
+            closed = True
+
+    with patch.object(agent, "_iterate_with_tools", new=iterate):
+        events = agent.execute(
+            messages=ChatPromptTemplate.from_messages([]),
+            llm_input_values={},
+            max_rounds=1,
+            all_mcp_tools=[],
+            rag_chunks=[],
+            truncated=False,
+        )
+        await anext(events)
+        await events.aclose()
+        assert closed
 
 
 class TestGenAISpanNaming:
@@ -2012,8 +1984,8 @@ async def test_invoke_llm_observes_duration_histogram():
     """LLM invocation records gen_ai_client_operation_duration_seconds histogram."""
     from langchain_core.prompts import ChatPromptTemplate
 
-    from ols.app.metrics.metrics import gen_ai_client_operation_duration_seconds
     from ols.app.metrics.token_counter import GenericTokenCounter
+    from ols.core.metrics import gen_ai_client_operation_duration_seconds
 
     agent = _make_agent()
     token_counter = GenericTokenCounter(agent.bare_llm)

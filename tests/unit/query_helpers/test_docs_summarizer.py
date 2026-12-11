@@ -231,7 +231,7 @@ def test_tool_result_classifier_uses_configured_temperature(
             return_value={"test_server": {}},
         ),
         patch(
-            "ols.src.llms.providers.anthropic.ChatAnthropic",
+            "ols.core.providers.anthropic.ChatAnthropic",
             return_value=mock_llm_loader(None)(),
         ) as mock_chat_anthropic,
     ):

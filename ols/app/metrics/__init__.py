@@ -1,9 +1,12 @@
 """Metrics and metric collectors."""
 
-from .metrics import (
+from ols.core.metrics import (
     gen_ai_client_operation_duration_seconds,
     gen_ai_client_token_usage,
     gen_ai_execute_tool_duration_seconds,
+)
+
+from .metrics import (
     llm_calls_failures_total,
     llm_calls_total,
     llm_token_received_total,

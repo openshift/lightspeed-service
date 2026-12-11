@@ -7,13 +7,13 @@ from langchain_core.callbacks.base import AsyncCallbackHandler
 from langchain_core.language_models.llms import LLM
 
 from ols.app.metrics.metrics import (
-    gen_ai_client_token_usage,
     llm_calls_total,
     llm_reasoning_token_total,
     llm_token_received_total,
     llm_token_sent_total,
 )
 from ols.app.models.models import TokenCounter
+from ols.core.metrics import gen_ai_client_token_usage
 from ols.utils.token_handler import TokenHandler
 
 logger = logging.getLogger(__name__)

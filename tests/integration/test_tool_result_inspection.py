@@ -202,7 +202,7 @@ def test_tool_results_are_wrapped_for_model_and_raw_for_client(
         patches[3],
         patches[4],
         patch(
-            "ols.src.tools.tools._execute_with_retries",
+            "ols.core.tools._execute_with_retries",
             new=AsyncMock(return_value=(result_status, raw_content, False, None, None)),
         ),
     ):

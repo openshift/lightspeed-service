@@ -7,13 +7,10 @@ from langchain_core.language_models.llms import LLM
 
 from ols import config, constants
 from ols.app.models.config import LLMProviders, ProviderConfig
-from ols.src.llms.providers.registry import LLMProvidersRegistry
+from ols.core.providers.errors import LLMConfigurationError
+from ols.core.providers.registry import LLMProvidersRegistry
 
 logger = logging.getLogger(__name__)
-
-
-class LLMConfigurationError(Exception):
-    """LLM configuration is wrong."""
 
 
 class UnknownProviderError(LLMConfigurationError):

@@ -12,6 +12,7 @@ import yaml
 
 import ols.app.models.config as config_model
 from ols import constants
+from ols.core.skills.skills_rag import SkillsRAG, load_skills_from_directory
 from ols.src.cache.cache_factory import CacheFactory
 from ols.src.quota.quota_limiter_factory import QuotaLimiterFactory
 from ols.src.quota.token_usage_history import TokenUsageHistory
@@ -21,7 +22,6 @@ from ols.src.quota.token_usage_history import TokenUsageHistory
 from ols.src.rag_index.index_loader import IndexLoader  # type: ignore [attr-defined]
 from ols.src.redaction.query_filters import QueryFiltersRedactor
 from ols.src.redaction.rulesets.mcp import MCP_RULES
-from ols.src.skills.skills_rag import SkillsRAG, load_skills_from_directory
 from ols.src.tools.tools_rag.hybrid_tools_rag import ToolsRAG
 
 logger = logging.getLogger(__name__)
@@ -30,10 +30,10 @@ _TOOL_OUTPUT_RULES = MCP_RULES.compile()
 if TYPE_CHECKING:
     from io import TextIOBase
 
+    from ols.core.approval import PendingApprovalStoreBase
+    from ols.core.redaction.engine import CompiledRuleSet
     from ols.src.cache.cache import Cache
     from ols.src.quota.quota_limiter import QuotaLimiter
-    from ols.src.redaction.engine import CompiledRuleSet
-    from ols.src.tools.approval import PendingApprovalStoreBase
 
 
 class AppConfig:
@@ -108,7 +108,7 @@ class AppConfig:
     def pending_approval_store(self) -> "PendingApprovalStoreBase":
         """Return the pending approval store for tool approval flow."""
         if self._pending_approval_store is None:
-            from ols.src.tools.approval import (  # pylint: disable=import-outside-toplevel
+            from ols.core.approval import (  # pylint: disable=import-outside-toplevel
                 create_pending_approval_store,
             )
 

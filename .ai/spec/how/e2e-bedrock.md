@@ -4,7 +4,7 @@ Spec for [OLS-3327](https://redhat.atlassian.net/browse/OLS-3327), updated by [O
 
 ## Coverage Note — `openai.*` Prefix Branch
 
-The Bedrock provider (`ols/src/llms/providers/bedrock.py`) has three model-prefix routing branches:
+The Bedrock provider (`ols/core/providers/bedrock.py`) has three model-prefix routing branches:
 
 | Branch | Prefix | `base_url` | `use_responses_api` | Client |
 |---|---|---|---|---|

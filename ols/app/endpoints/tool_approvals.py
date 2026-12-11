@@ -12,8 +12,8 @@ from ols.app.models.models import (
     ToolApprovalDecisionRequest,
     UnauthorizedResponse,
 )
+from ols.core.approval import ApprovalSetResult, set_approval_decision
 from ols.src.auth.auth import get_auth_dependency
-from ols.src.tools.approval import ApprovalSetResult, set_approval_decision
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,12 @@ async def submit_tool_approval_decision(
     """Submit user decision for a pending tool approval request."""
     user_id, _, _, _ = auth
 
-    result = set_approval_decision(request.approval_id, user_id, request.approved)
+    result = set_approval_decision(
+        request.approval_id,
+        user_id,
+        request.approved,
+        store=config.pending_approval_store,
+    )
     match result:
         case ApprovalSetResult.APPLIED:
             return

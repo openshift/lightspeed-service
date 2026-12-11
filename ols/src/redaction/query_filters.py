@@ -3,8 +3,8 @@
 from typing import cast
 
 from ols.app.models.config import QueryFilter
-from ols.src.redaction.engine import RedactionRule, RuleSet
-from ols.src.redaction.engine import Redactor as EngineRedactor
+from ols.core.redaction.engine import RedactionRule, RuleSet
+from ols.core.redaction.engine import Redactor as EngineRedactor
 
 
 class QueryFiltersRedactor:

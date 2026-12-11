@@ -11,8 +11,8 @@ from langchain_core.messages import AIMessageChunk
 
 from ols import config, constants
 from ols.app.models.config import OpenShiftDocsMCPSettings
-from ols.src.rag_index import rhokp_mcp
-from ols.src.rag_index.rhokp_mcp import initialize_rhokp_mcp
+from ols.core import rhokp_mcp
+from ols.core.rhokp_mcp import initialize_rhokp_mcp
 from ols.utils import suid
 from tests.mock_classes.mock_langchain_interface import mock_langchain_interface
 from tests.mock_classes.mock_llm_loader import mock_llm_loader
@@ -90,7 +90,7 @@ def test_okp_tool_retrieval_reaches_referenced_documents(
             return_value=[],
         ),
         patch(
-            "ols.src.rag_index.rhokp_mcp.MultiServerMCPClient",
+            "ols.core.rhokp_mcp.MultiServerMCPClient",
             return_value=mcp_client,
         ),
         patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(None)),
@@ -162,7 +162,7 @@ def test_okp_tool_retrieval_without_tool_call_has_no_references(
             return_value=[],
         ),
         patch(
-            "ols.src.rag_index.rhokp_mcp.MultiServerMCPClient",
+            "ols.core.rhokp_mcp.MultiServerMCPClient",
             return_value=mcp_client,
         ),
         patch(

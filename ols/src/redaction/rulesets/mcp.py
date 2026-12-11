@@ -2,7 +2,7 @@
 
 import re
 
-from ols.src.redaction.engine import RedactionRule, RuleSet
+from ols.core.redaction.engine import RedactionRule, RuleSet
 
 MCP_RULES = RuleSet(
     name="mcp-sequential",
