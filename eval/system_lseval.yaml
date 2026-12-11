@@ -1,0 +1,175 @@
+# LightSpeed Evaluation Framework Configuration — combined provider matrix
+# Judge LLM: OpenAI gpt-6-luna (scoring responses); set OPENAI_API_KEY for judge requests.
+# One named agent per OLS provider; select via agents.default.agent (openai by default).
+# The test runner replaces api_base of the selected agent with the active OLS URL;
+# LSEVAL_OLS_MODEL overrides the selected agent's model.
+
+# Per-provider OLS requirements:
+#   openai:         API key supplied to OLS through the Kubernetes secret.
+#   watsonx:        WATSONX_APIKEY + project_id in olsconfig.
+#   azure_openai:   credentials + Azure deployment URL in olsconfig.
+#   rhoai_vllm:     vLLM endpoint + token in olsconfig; model = alias deployed in vLLM.
+#   vertex_gemini:  google_vertex credentials in olsconfig.
+#   vertex_claude:  google_vertex_anthropic credentials in olsconfig.
+#   bedrock_openai: bedrock provider with AWS IAM credentials in olsconfig.
+#   rhelai_vllm:    vLLM endpoint + token in olsconfig; model = alias deployed in vLLM.
+
+core:
+  max_threads: 5
+  cache_enabled: false
+
+llm_pool:
+  defaults:
+    timeout: 300
+    num_retries: 2
+    parameters:
+      temperature: 1
+      max_completion_tokens: 1024
+  models:
+    judge:
+      provider: openai
+      model: gpt-6-luna
+
+judge_panel:
+  judges:
+    - judge
+
+agents:
+  enabled: true
+  default:
+    agent: [openai]
+    repeat: 1
+    parallel: true
+    agent_config:
+      timeout: 300
+      num_retries: 2
+
+  openai:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "openai"
+    model: "gpt-6-luna"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  watsonx:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "watsonx"
+    model: "ibm/granite-4-h-small"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  azure_openai:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "azure_openai"
+    model: "gpt-6-luna"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  rhoai_vllm:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "rhoai_vllm"
+    model: "meta-llama/Llama-3.1-8B-Instruct"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  vertex_gemini:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "google_vertex"
+    model: "gemini-3.1-flash-lite"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  vertex_claude:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "google_vertex_anthropic"
+    model: "claude-opus-4-6"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  bedrock_openai:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "bedrock"
+    model: "openai.gpt-6-luna"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+  rhelai_vllm:
+    type: http_api
+    api_base: http://localhost:8080
+    version: v1
+    endpoint_type: query
+    provider: "rhelai_vllm"
+    model: "gpt-4.1-mini"
+    system_prompt: null
+    extra_request_params: null        # Set mode here for OLS request modes such as troubleshooting.
+
+# Metrics evaluated per conversation turn
+metrics_metadata:
+  turn_level:
+    "custom:answer_correctness":
+      # threshold intentionally omitted: no agreed baseline yet.
+      # Scores are recorded to track the trend over time; a threshold
+      # will be introduced once the average trend is established.
+      description: "Correctness vs expected answer using custom LLM evaluation"
+      default: true
+
+quality_score:
+  metrics:
+    - "custom:answer_correctness"
+  default: true
+
+# Output Configuration
+storage:
+  - type: file
+    output_dir: "./eval_output"
+    summary_config_sections: [llm_pool, judge_panel, agents]
+    base_filename: "evaluation"
+    enabled_outputs:
+      - csv
+      - json
+      - txt
+
+# Visualization settings
+visualization:
+  figsize: [12, 8]
+  dpi: 300
+  enabled_graphs:
+    - "pass_rates"
+    - "score_distribution"
+    - "conversation_heatmap"
+    - "status_breakdown"
+
+# Logging Configuration
+logging:
+  source_level: DEBUG
+  package_level: ERROR
+  log_format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+  show_timestamps: true
+  package_overrides:
+    httpx: ERROR
+    urllib3: ERROR
+    requests: ERROR
+    matplotlib: ERROR
+    LiteLLM: WARNING
+    ragas: WARNING

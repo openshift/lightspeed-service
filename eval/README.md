@@ -31,7 +31,8 @@ make run
 ```
 
 This creates an isolated `eval/.venv` with the evaluator and its pinned runtime dependencies,
-decoupling evaluation tooling dependencies from the service dependency set.
+decoupling evaluation tooling dependencies from the service dependency set. The venv uses
+Python 3.12; uv downloads that interpreter automatically if it is not installed locally.
 
 ### RBAC Setup for Cluster-Updates Evaluation
 
@@ -64,14 +65,14 @@ source .venv/bin/activate
 
 # Setup Judge-LLM & OLS API env variables
 export API_KEY="your-api-endpoint-key"  # for OLS
-# for judgeLLM, based on the provider used in system.yaml. refer lightspeed-evaluation for other providers.
+# for judgeLLM, based on the provider used in system_lseval.yaml. refer lightspeed-evaluation for other providers.
 export OPENAI_API_KEY="your-evaluation-judge-llm-key"  # example for OpenAI
 
 # Small dataset (10 questions)
-lightspeed-eval --system-config system.yaml --eval-data eval_data_short.yaml --output-dir ./results
+lightspeed-eval --system-config system_lseval.yaml --eval-data eval_data_short.yaml --output-dir ./results
 
 # Full evaluation (797 questions)
-lightspeed-eval --system-config system.yaml --eval-data eval_data.yaml --output-dir ./results
+lightspeed-eval --system-config system_lseval.yaml --eval-data eval_data.yaml --output-dir ./results
 
 # Cluster-updates evaluation (19 conversations, 20 test turns) - uses optimized config
 lightspeed-eval --system-config system_cluster_updates.yaml \
@@ -112,17 +113,15 @@ lightspeed-eval --system-config system_cluster_updates.yaml \
 
 Two configuration files are available depending on your use case:
 
-#### `system.yaml` - Default Configuration
+#### `system_lseval.yaml` - Combined Provider Matrix
 - **Use for:** General OpenShift knowledge evaluation (conv_001-797)
 - **API Base:** `http://localhost:8080` (local development)
-- **Max Tokens:** 512 (standard responses)
-- **API Provider:** `openai`
-- **Metrics:** All standard metrics available (Ragas, DeepEval, custom)
+- **API Provider:** one named agent per provider (`openai` by default; watsonx, azure_openai, rhoai_vllm, vertex_gemini, vertex_claude, bedrock_openai, rhelai_vllm)
+- **Metrics:** `custom:answer_correctness`
 
 #### `system_cluster_updates.yaml` - Cluster-Updates Optimized
 - **Use for:** Cluster-updates evaluation (conv_001-019)
 - **API Base:** `http://localhost:8080` (same as default)
-- **Max Tokens:** 2048 (detailed cluster analysis - 4x larger for complex responses)
 - **API Provider:** `openai` (cluster-specific configuration)
 - **Output Directory:** `./results` (organized test output)
 - **Available Metrics:**
