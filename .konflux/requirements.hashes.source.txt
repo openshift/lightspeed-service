@@ -29,10 +29,8 @@ langchain-ibm==1.1.2 \
     --hash=sha256:ae162e7a8eaaf72a945abc92609638049619691e3f4a7c338b80a360574f0bbc
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
-langgraph-sdk==0.4.16 \
-    --hash=sha256:badefdd0c5751c35ff75404ba212f458605078ebfc2b645b8a31ec238c634217
-meteorjson==3.13.0 \
-    --hash=sha256:0e88f4df859e88580cda521e9c84a22260f35cddd94fe9be91b2938e6ba35cdd
+langsmith==0.16.10 \
+    --hash=sha256:7058a4a338d97f8a52b1f55e4c8478b1568e6aff5158caaf0497df73f8b64173
 opentelemetry-exporter-otlp-common==0.66b2 \
     --hash=sha256:06f5a9b88638e310efa1f1d206cdf6b75393e112aba4e174a963416192bd1028
 opentelemetry-exporter-otlp-proto-common==1.45.2 \

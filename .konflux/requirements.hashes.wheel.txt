@@ -160,8 +160,8 @@ langchain-core==1.9.2 \
     --hash=sha256:1b4d3260267d86f27784d2a866d2499d5cd42a06fbda52f0d297c9165870277b
 langchain-google-genai==4.2.7 \
     --hash=sha256:39d00fa0fa08e3a4f58fd8a8b0353325afb272b22cc73702a6fb39c26a2ad7e5
-langchain-openai==1.8.7 \
-    --hash=sha256:9f754f9d0f83bd44c5c51e857e71a305f3b836b94a8e4a9c68f09a6182168a0b
+langchain-openai==1.8.8 \
+    --hash=sha256:986351484552785e05574fd557e1db37b00be03d7f07ff0ead79f2936edaade8
 langchain-protocol==0.0.22 \
     --hash=sha256:410a0bd33e17f0d1af8e5c84e6f0f6350eeca0db1c069aa579b30c5c65c41b9f
 langgraph==1.2.25 \
@@ -170,8 +170,8 @@ langgraph-checkpoint==4.3.2 \
     --hash=sha256:0eb2108d915809f5d19673d80f56d4d95f066d291532ac71f75961095da11552
 langgraph-prebuilt==1.1.3 \
     --hash=sha256:19f7f5ff06f2fb4652e110e65eeddb8b7f75f1c235c831c8bef32f17092dd577
-langsmith==0.16.9 \
-    --hash=sha256:6630bcbc76af9cb26da66e634c421d3ea78fbde67d090043cbe9b330cf656528
+langgraph-sdk==0.4.14 \
+    --hash=sha256:76f150893599903210a4d2b3f4fab6cc1bef261dd503292d7463dda0184eb089
 llama-index==0.14.23 \
     --hash=sha256:d9448e679709557bacefad3da0e9dbaf07a99b1397fe5af0da97f23ebb0850aa
 llama-index-core==0.14.23 \

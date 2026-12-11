@@ -1,4 +1,6 @@
 --index-url https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.5/cpu-ubi9/simple/
+hatch-fancy-pypi-readme==25.1.0 \
+    --hash=sha256:e31ea879e1fa44b83696ccbc1a963589680e45ca1ef07ec366dda8a83b904cbb
 hatchling==1.33.0 \
     --hash=sha256:d6d12379e860b8dcc1f95ae761b437a713423149e3618a2de94380349ee78e82
 maturin==1.16.0 \
