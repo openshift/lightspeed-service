@@ -4,6 +4,7 @@ import json
 from unittest.mock import patch
 
 import pytest
+from lightspeed_agent_core.inspection.errors import ToolResultSafetyInspectionFailed
 
 from ols import config, constants
 
@@ -33,11 +34,6 @@ from ols.app.models.models import (  # noqa:E402
     StreamChunkType,
     StreamedChunk,
     TokenCounter,
-)
-from ols.src.tools.tool_result_inspection import (  # noqa: E402
-    TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
-    ToolResultInspectionError,
-    ToolResultRejectedError,
 )
 from ols.utils import suid  # noqa:E402
 from ols.utils.errors_parsing import (  # noqa:E402
@@ -213,38 +209,16 @@ def test_generic_llm_error():
 
 def test_generic_llm_error_uses_fixed_tool_safety_message():
     """Return only the approved message for inspection failures."""
-    error = ToolResultRejectedError("secret rejected content")
+    error = ToolResultSafetyInspectionFailed()
 
     assert generic_llm_error(error, constants.MEDIA_TYPE_TEXT) == (
-        "Lightspeed stopped the operation because a tool result failed the safety inspection."
+        constants.TOOL_RESULT_SAFETY_FAILURE_MESSAGE
     )
     assert generic_llm_error(error, constants.MEDIA_TYPE_JSON) == format_stream_data(
         {
             "event": "error",
             "data": {
-                "response": (
-                    "Lightspeed stopped the operation because a tool result failed "
-                    "the safety inspection."
-                ),
-                "cause": "",
-            },
-        }
-    )
-
-
-def test_generic_llm_error_identifies_classifier_failure():
-    """Distinguish classifier failures from malicious-content decisions."""
-    error = ToolResultInspectionError("secret provider detail")
-
-    assert (
-        generic_llm_error(error, constants.MEDIA_TYPE_TEXT)
-        == TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE
-    )
-    assert generic_llm_error(error, constants.MEDIA_TYPE_JSON) == format_stream_data(
-        {
-            "event": "error",
-            "data": {
-                "response": TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
+                "response": constants.TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
                 "cause": "",
             },
         }

@@ -5,13 +5,14 @@ requests. Note that these endpoints can be accessed using GET or HEAD HTTP
 methods. For HEAD HTTP method, just the HTTP response code is used.
 """
 
+import asyncio
 import concurrent.futures
 import logging
 import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, status
-from langchain_core.messages.ai import AIMessage
+from lightspeed_agent_core.execution_types import ProviderQueryOptions, ResultEvent
 
 from ols import config
 from ols.app.models.models import (
@@ -19,7 +20,6 @@ from ols.app.models.models import (
     NotAvailableResponse,
     ReadinessResponse,
 )
-from ols.src.llms.llm_loader import load_llm
 
 router = APIRouter(tags=["health"])
 logger = logging.getLogger(__name__)
@@ -27,6 +27,8 @@ llm_is_ready_persistent_state: bool = False  # pylint: disable=C0103
 llm_is_ready_timestamp = 0  # pylint: disable=C0103
 
 LLM_READINESS_TIMEOUT = 30
+# Base counts graph steps, including middleware, not just model calls.
+LLM_READINESS_MAX_TURNS = 10
 
 
 def llm_is_ready() -> bool:
@@ -47,21 +49,34 @@ def llm_is_ready() -> bool:
     # Reset `llm_is_ready_persistent_state`
     llm_is_ready_persistent_state = False
     try:
-        bare_llm = load_llm(
-            config.ols_config.default_provider,
-            config.ols_config.default_model,
-        )
+        provider = config.ols_config.default_provider
+        model = config.ols_config.default_model
+        if provider is None or model is None:
+            raise ValueError("No default provider and model configured")
+        agent = config.agent_executors[provider, model]
+
+        async def probe() -> ResultEvent:
+            return await agent.batch_query(
+                request=ProviderQueryOptions(
+                    prompt="Hello there!",
+                    system_prompt="Respond with a short greeting.",
+                    owner_id="ols-readiness-probe",
+                    max_turns=LLM_READINESS_MAX_TURNS,
+                    cwd=".",
+                )
+            )
+
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(bare_llm.invoke, "Hello there!")
+        future = executor.submit(lambda: asyncio.run(probe()))
         try:
             response = future.result(timeout=LLM_READINESS_TIMEOUT)
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
-        if isinstance(response, (str, AIMessage)):
+        if isinstance(response, ResultEvent):
             logger.info("LLM connection checked - LLM is ready")
             llm_is_ready_persistent_state = True
             return True
-        raise ValueError(f"Unexpected response from LLM: {response}")
+        raise ValueError("Unexpected response from LLM readiness probe")
     except concurrent.futures.TimeoutError:
         logger.error("LLM readiness check timed out after %ds", LLM_READINESS_TIMEOUT)
         return False

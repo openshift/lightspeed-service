@@ -201,6 +201,31 @@ tls-scan: ## Run TLS profile compliance scan against OLS endpoints
 # Single entry point for dependency updates: refreshes the .konflux hermetic files,
 # uv.lock, and requirements.txt together. For a single package (e.g. a CVE bump):
 # make bump PKG=<name> VERSION=<minimum>. Dev-only tools: make update-deps.
+.PHONY: update-core
+update-core: export CORE_VERSION = $(VERSION)
+update-core: install-uv ## Pin a published agent-base release (VERSION=x.y.z)
+	@set -eu; \
+	version="$${CORE_VERSION:-}"; \
+	printf '%s\n' "$$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo 'Usage: make update-core VERSION=x.y.z' >&2; exit 2; }; \
+	tmp=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	cp pyproject.toml uv.lock .konflux/requirements.hashes.source.txt "$$tmp/"; \
+	trap 'rc=$$?; if [ "$$rc" -ne 0 ]; then cp "$$tmp/pyproject.toml" "$$tmp/uv.lock" .; cp "$$tmp/requirements.hashes.source.txt" .konflux/; fi; rm -rf "$$tmp"; exit "$$rc"' EXIT; \
+	CORE_VERSION="$$version" perl -0pi -e 'my $$n = s{(?<=lightspeed-agent-base==)[0-9]+\.[0-9]+\.[0-9]+(?=")}{$$ENV{CORE_VERSION}}g; die qq(Expected one core dependency\n) unless $$n == 1' pyproject.toml; \
+	uv lock; \
+	pin=$$(uv run --no-sync python scripts/core_pin.py); \
+	set -- $$pin; \
+	[ "$$#" -eq 3 ]; url="$$1"; digest="$$2"; file="$$3"; \
+	[ "$$file" = "lightspeed_agent_base-$$version.tar.gz" ]; \
+	curl -fsSL "$$url" -o "$$tmp/$$file"; \
+	uv run --no-sync python -c 'import hashlib, sys; from pathlib import Path; actual = hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest(); sys.exit(0 if "sha256:" + actual == sys.argv[2] else "Core release checksum mismatch")' "$$tmp/$$file" "$$digest"; \
+	uv run --no-sync python scripts/rebuild_source_hashes.py --core-only; \
+	$(MAKE) verify-hermetic-requirements
+
+.PHONY: rebuild-source-hashes
+rebuild-source-hashes: install-uv ## Refresh source hashes without changing pinned versions
+	uv run --no-project --python 3.12 python scripts/rebuild_source_hashes.py
+
 bump: install-uv ## Refresh dependencies, or target PKG=<name> VERSION=<minimum>
 	@if { [ -n "$(PKG)" ] && [ -z "$(VERSION)" ]; } || { [ -z "$(PKG)" ] && [ -n "$(VERSION)" ]; }; then \
 		echo 'Supply PKG and VERSION together: make bump PKG=<name> VERSION=<minimum>' >&2; exit 2; \

@@ -122,6 +122,28 @@ def _rewrite_cache(
         )
 
 
+def persist_compacted_history(
+    *,
+    user_id: str,
+    conversation_id: str,
+    skip_user_id_check: bool,
+    history: tuple[tuple[str, str], ...],
+) -> None:
+    """Replace the cached prior turns with the history actually used by Base."""
+    _rewrite_cache(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        skip_user_id_check=skip_user_id_check,
+        entries=[
+            CacheEntry(
+                query=HumanMessage(content=query), response=AIMessage(content=response)
+            )
+            for query, response in history
+        ],
+        context="Base-compacted history",
+    )
+
+
 def _retrieve_previous_input(
     user_id: str,
     conversation_id: str,

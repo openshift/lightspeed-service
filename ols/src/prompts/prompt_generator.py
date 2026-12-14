@@ -71,15 +71,8 @@ class GeneratePrompt:
 
         return agent_instructions + "\n" + prompts.TOOL_DATA_TRUST_INSTRUCTION.strip()
 
-    def generate_prompt(self, model: str) -> tuple[ChatPromptTemplate, dict]:
-        """Generate prompt."""
-        prompt_message = []
+    def _system_instructions(self, model: str) -> str:
         sys_intruction = self._sys_instruction.strip()
-        llm_input_values: dict = {
-            "query": self._query,
-            "cluster_version": self._cluster_version,
-        }
-
         if self._tool_call:
             agent_instructions = self._get_agent_instructions(model)
             if self._openshift_docs_tool_guidance and self._mode == QueryMode.ASK:
@@ -92,34 +85,47 @@ class GeneratePrompt:
             sys_intruction = sys_intruction + "\n" + agent_instructions
 
         if len(self._rag_context) > 0:
-            llm_input_values["context"] = "\n".join(self._rag_context)
             sys_intruction = (
                 sys_intruction + "\n" + prompts.USE_CONTEXT_INSTRUCTION.strip()
             )
 
         if len(self._history) > 0:
-            llm_input_values["chat_history"] = self._history
-
             sys_intruction = (
                 sys_intruction + "\n" + prompts.USE_HISTORY_INSTRUCTION.strip()
             )
 
         if self._skill_content is not None:
-            llm_input_values["skill_content"] = self._skill_content
-            sys_intruction = (
-                sys_intruction
-                + "\n"
-                + prompts.USE_SKILL_INSTRUCTION.strip()
-                + "\n{skill_content}"
+            sys_intruction += "\n" + prompts.USE_SKILL_INSTRUCTION.strip()
+        return sys_intruction
+
+    def generate_system_prompt(self, model: str) -> str:
+        """Build the system prompt directly without templating retrieved content."""
+        parts = [
+            self._system_instructions(model).format(
+                cluster_version=self._cluster_version
             )
+        ]
+        if self._skill_content is not None:
+            parts.append(self._skill_content)
+        parts.extend(self._rag_context)
+        return "\n".join(parts)
 
-        if "context" in llm_input_values:
-            sys_intruction = sys_intruction + "\n{context}"
-
-        prompt_message.append(SystemMessagePromptTemplate.from_template(sys_intruction))
-
-        if "chat_history" in llm_input_values:
-            prompt_message.append(MessagesPlaceholder("chat_history"))
-
-        prompt_message.append(HumanMessagePromptTemplate.from_template("{query}"))
-        return ChatPromptTemplate.from_messages(prompt_message), llm_input_values
+    def generate_prompt(self, model: str) -> tuple[ChatPromptTemplate, dict]:
+        """Generate the legacy chat template and its inputs."""
+        system = self._system_instructions(model)
+        values: dict[str, str | list[BaseMessage]] = {
+            "query": self._query,
+            "cluster_version": self._cluster_version,
+        }
+        if self._skill_content is not None:
+            system += "\n{skill_content}"
+            values["skill_content"] = self._skill_content
+        if self._rag_context:
+            system += "\n{context}"
+            values["context"] = "\n".join(self._rag_context)
+        messages = [SystemMessagePromptTemplate.from_template(system)]
+        if self._history:
+            messages.append(MessagesPlaceholder("chat_history"))
+            values["chat_history"] = self._history
+        messages.append(HumanMessagePromptTemplate.from_template("{query}"))
+        return ChatPromptTemplate.from_messages(messages), values

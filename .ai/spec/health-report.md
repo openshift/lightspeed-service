@@ -4,9 +4,9 @@ Last evaluated: 2026-10-06
 Trigger: RHOKP MCP migration documentation audit
 Layout: software (.ai/spec/)
 
-## Stale
+## Base cutover
 
-None remaining after the August 2026 alignment pass and the October 2026 RHOKP MCP migration audit (see Resolved below).
+The current query, provider-routing, tools, skills, and project-structure specs describe the Base execution path. The audit entries below are historical: their references to the old OLS execution loop and disk-offload implementation are not current behavior.
 
 ## Resolved (August 2026 alignment pass)
 

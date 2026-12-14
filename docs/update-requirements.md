@@ -47,7 +47,6 @@ This runs `scripts/konflux_resolve.py --profile cpu` under `uv run --no-project`
 |------|-------------|
 | `.konflux/requirements.hashes.wheel.txt` | RHOAI wheel packages with hashes |
 | `.konflux/requirements.hashes.source.txt` | PyPI source (sdist) packages with hashes |
-| `.konflux/requirements.hashes.wheel.pypi.txt` | PyPI wheel packages with hashes (no sdist available or explicitly listed as wheel-only) |
 | `.konflux/requirements.hermetic.txt` | Pinned, hashed RHOAI wheels — bootstrap tools (`maturin`, `uv`, `uv-build`) plus source-build dependencies resolved from RHOAI — with wheels for all configured target architectures |
 | `.konflux/requirements-build.txt` | Build-time dependencies for source packages. **PyPI only** — must not contain `--index-url`. |
 

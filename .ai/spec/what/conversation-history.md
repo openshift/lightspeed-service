@@ -22,15 +22,11 @@ The conversation history subsystem preserves prior exchanges within a conversati
 
 9. When capacity is exceeded after storing an exchange, the system must evict the oldest message from the least-recently-used conversation. If that conversation has no remaining messages after eviction, the conversation and its metadata must be removed entirely. Eviction continues until total entries are within capacity.
 
-10. When history compression is enabled and conversation history exceeds the available token budget, the system must attempt LLM-based summarization of the oldest entries. A configurable number of the most recent entries are preserved verbatim and never summarized.
+10. OLS passes ordered prior turns and the current user prompt separately to Base. Base owns compaction and any fallback when compaction cannot produce a summary.
 
-11. If LLM summarization succeeds, the system must replace the summarized entries in the cache with a single synthetic summary entry (a HumanMessage containing "[Previous conversation summary]" paired with an AIMessage containing the summary text), followed by the preserved recent entries.
+11. When a successful Base result returns changed prior history, OLS rewrites the prior turns before appending the current turn. An absent or unchanged history result does not trigger a rewrite. The rewrite and append are not an atomic transaction.
 
-12. If LLM summarization fails after retries, the system must fall back to simple truncation: use only the entries that fit within the token budget, discarding the oldest entries without any summary.
-
-13. If the cache rewrite after summarization fails, the compressed entries must still be used for the current request even though they are not persisted.
-
-14. When compression occurs during a streaming response, the system must emit a history_compression_start event before summarization begins and a history_compression_end event (with duration) after it completes.
+12. OLS forwards Base's `history_compression_start` and `history_compression_end` events on the streaming endpoint when emitted.
 
 15. Summarization retries must use exponential backoff and must only retry on transient errors (timeouts, connection failures, rate limits). Non-transient errors must not be retried.
 
@@ -74,7 +70,6 @@ _The `@connection` pre-check reconnect, `connected()` liveness check, and per-in
 | `ols_config.conversation_cache.postgres.ssl_mode` | PostgreSQL SSL connection mode |
 | `ols_config.conversation_cache.postgres.ca_cert_path` | Path to CA certificate for PostgreSQL TLS |
 | `ols_config.conversation_cache.postgres.max_entries` | Maximum total message entries for PostgreSQL cache |
-| `ols_config.history_compression_enabled` | Whether to use LLM-based history compression (default: true) |
 | `ols_config.cache_health_check_interval` | [PLANNED: OLS-3221] Interval in seconds for the background PostgreSQL health-check loop (default: 30) |
 | `ols_config.conversation_cache.postgres.statement_timeout` | [PLANNED: OLS-3221] Statement-level timeout in milliseconds for PostgreSQL operations (default: 5000) |
 | `ols_config.conversation_cache.postgres.lock_timeout` | [PLANNED: OLS-3221] Timeout in seconds for Python-level `_tx_lock` acquisition (default: 10) |
@@ -93,7 +88,6 @@ _The `@connection` pre-check reconnect, `connected()` liveness check, and per-in
 
 6. The in-memory backend does not survive process restarts. It is suitable only for development and single-instance deployments.
 
-7. When compression is disabled, history that exceeds the token budget is truncated by the token handler (newest messages kept, oldest dropped) with no summarization attempt.
 
 ## Planned Changes
 

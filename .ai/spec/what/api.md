@@ -606,10 +606,16 @@ The `id` field is a zero-based sequential counter shared across all `token` and 
 {"event": "tool_result", "data": {"id": "call_id", "status": "success", "content": "...", "type": "tool_result", "round": 1}}
 ```
 
-**skill_selected** -- A skill/capability was selected during processing.
+**continuation_required** -- The request is paused pending a Stop/Continue decision. Submit `request_id` and `decision` (`stop` or `continue`) to `POST /v1/continuations/decision` as the authenticated owner. The original SSE stream reports the outcome.
 
 ```json
-{"event": "skill_selected", "data": {"name": "skill_name"}}
+{"event": "continuation_required", "data": {"request_id": "..."}}
+```
+
+**skill_load_started** -- Base has started reading a skill's instruction file.
+
+```json
+{"event": "skill_load_started", "data": {"name": "skill_name", "call_id": "..."}}
 ```
 
 **history_compression_start** -- Conversation history compression has begun (long conversations).
@@ -666,7 +672,8 @@ No SSE framing. Output is concatenated directly.
 | tool_call                  | `\nTool call: {json}\n` |
 | approval_required          | `\nApproval request: {json}\n` |
 | tool_result                | `\nTool result: {json}\n` |
-| skill_selected             | `\nSkill selected: <name>\n` |
+| continuation_required      | `\nStop or continue: {json}\n` |
+| skill_load_started         | `\nLoading skill: <name>\n` |
 | history_compression_start  | `\nHistory compression start: {json}\n` |
 | history_compression_end    | `\nHistory compression end: {json}\n` |
 | end (with references)      | `\n\n---\n\n<title>: <url>` (one line per document) |

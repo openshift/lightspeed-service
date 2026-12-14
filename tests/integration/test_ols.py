@@ -4,14 +4,23 @@
 # properly by linters
 # pyright: reportAttributeAccessIssue=false
 
+import json
 import logging
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import requests
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.messages.ai import AIMessageChunk
+from langchain_core.exceptions import ContextOverflowError
+from langchain_core.messages import AIMessage, HumanMessage
+from lightspeed_agent_core.execution_types import (
+    ResultEvent,
+    StreamTextEvent,
+    ToolCallEvent,
+    ToolResultEvent,
+)
+from prometheus_client import REGISTRY
 
 from ols import config, constants
 from ols.app.models.config import (
@@ -27,9 +36,27 @@ from ols.utils.errors_parsing import (
 )
 from ols.utils.logging_configurator import configure_logging
 from ols.utils.token_handler import PromptTooLongError
-from tests.mock_classes.mock_langchain_interface import mock_langchain_interface
-from tests.mock_classes.mock_llm_loader import mock_llm_loader
-from tests.mock_classes.mock_tools import NAMESPACES_OUTPUT, mock_tools_map
+from tests.mock_classes.mock_tools import mock_tools_map
+
+
+def _scripted_executor(*, batch_query=None, streaming_query=None):
+    """Inject an offline executor that echoes the prepared prompt."""
+
+    async def echo(*, request, on_event=None):
+        return ResultEvent(text=request.prompt)
+
+    async def stream(*, request):
+        yield StreamTextEvent(text=request.prompt)
+        yield ResultEvent(text=request.prompt)
+
+    executors = {
+        (provider, model): MagicMock(
+            batch_query=batch_query or echo, streaming_query=streaming_query or stream
+        )
+        for provider, settings in config.llm_config.providers.items()
+        for model in settings.models
+    }
+    return patch.object(config, "agent_executors", executors)
 
 
 def _streaming_kwargs(endpoint: str) -> dict[str, str]:
@@ -48,6 +75,11 @@ def _setup():
     from ols.app.main import app  # pylint: disable=C0415
 
     pytest.client = TestClient(app)
+    with patch(
+        "ols.src.query_helpers.docs_summarizer.get_mcp_tools",
+        AsyncMock(return_value=[]),
+    ):
+        yield
 
 
 @pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
@@ -239,11 +271,7 @@ def test_post_question_improper_conversation_id(_setup, endpoint) -> None:
 @pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
 def test_post_question_on_noyaml_response_type(_setup, endpoint) -> None:
     """Check the REST API query endpoints when call is success."""
-    ml = mock_langchain_interface("test response")
-    with patch(
-        "ols.src.query_helpers.query_helper.load_llm",
-        new=mock_llm_loader(ml()),
-    ):
+    with _scripted_executor():
         conversation_id = suid.get_suid()
         response = pytest.client.post(
             endpoint,
@@ -270,11 +298,7 @@ def test_post_query_with_query_filters_response_type(_setup, endpoint) -> None:
     ]
     config.ols_config.query_filters = query_filters
 
-    ml = mock_langchain_interface("test response")
-    with patch(
-        "ols.src.query_helpers.query_helper.load_llm",
-        new=mock_llm_loader(ml()),
-    ):
+    with _scripted_executor():
         conversation_id = suid.get_suid()
         response = pytest.client.post(
             endpoint,
@@ -320,12 +344,8 @@ def test_post_query_for_conversation_history(_setup, endpoint) -> None:
         actual_returned_history = result or []
         return result
 
-    ml = mock_langchain_interface("test response")
     with (
-        patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ),
+        _scripted_executor(),
         patch.object(
             config.conversation_cache,
             "get",
@@ -388,11 +408,7 @@ def test_post_question_without_attachments(_setup, endpoint) -> None:
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             response = pytest.client.post(
                 endpoint,
@@ -425,11 +441,7 @@ def test_post_question_with_empty_list_of_attachments(_setup, endpoint) -> None:
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             response = pytest.client.post(
                 endpoint,
@@ -463,11 +475,7 @@ def test_post_question_with_one_plaintext_attachment(_setup, endpoint) -> None:
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             response = pytest.client.post(
                 endpoint,
@@ -514,11 +522,7 @@ def test_post_question_with_one_yaml_attachment(_setup, endpoint) -> None:
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             yaml = """
 kind: Pod
@@ -575,11 +579,7 @@ def test_post_question_with_two_yaml_attachments(_setup, endpoint) -> None:
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             yaml1 = """
 kind: Pod
@@ -656,11 +656,7 @@ def test_post_question_with_one_yaml_without_kind_attachment(_setup, endpoint) -
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             yaml = """
 metadata:
@@ -714,11 +710,7 @@ def test_post_question_with_one_yaml_without_name_attachment(_setup, endpoint) -
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             yaml = """
 kind: Deployment
@@ -774,11 +766,7 @@ def test_post_question_with_one_invalid_yaml_attachment(_setup, endpoint) -> Non
         "ols.app.endpoints.ols.append_attachments_to_query",
         side_effect=capture_append,
     ):
-        ml = mock_langchain_interface("test response")
-        with patch(
-            "ols.src.query_helpers.query_helper.load_llm",
-            new=mock_llm_loader(ml()),
-        ):
+        with _scripted_executor():
             conversation_id = suid.get_suid()
             yaml = """
 kind: Pod
@@ -828,11 +816,7 @@ logs:
     for i in range(2500):
         yaml += f"    log{i}: 'this is log message #{i}"
 
-    ml = mock_langchain_interface("test response")
-    with patch(
-        "ols.src.query_helpers.query_helper.load_llm",
-        new=mock_llm_loader(ml()),
-    ):
+    with _scripted_executor():
         conversation_id = suid.get_suid()
 
         response = pytest.client.post(
@@ -894,6 +878,51 @@ def test_post_too_long_query(_setup, endpoint):
         assert "exceeds LLM available context window limit" in error_response
 
 
+@pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
+def test_unrecoverable_context_overflow(_setup, endpoint):
+    """Map Base overflow to prompt-too-long without leaking provider details."""
+
+    async def overflow():
+        raise ContextOverflowError("private provider detail")
+
+    async def stream_overflow(*_args, **_kwargs):
+        yield await overflow()
+
+    with patch("ols.app.endpoints.ols.DocsSummarizer") as mock_summarizer:
+        mock_summarizer.return_value.create_response.side_effect = ContextOverflowError(
+            "private provider detail"
+        )
+        mock_summarizer.return_value.generate_response.side_effect = stream_overflow
+        response = pytest.client.post(
+            endpoint,
+            json={"query": "test query", "media_type": constants.MEDIA_TYPE_JSON},
+        )
+
+    cause = "The input exceeds the model's context window"
+    if endpoint == "/v1/query":
+        assert response.status_code == 413
+        assert response.json() == {
+            "detail": {"response": "Prompt is too long", "cause": cause}
+        }
+    else:
+        assert response.status_code == 200
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        assert events[-1] == {
+            "event": "error",
+            "data": {
+                "status_code": 413,
+                "response": "Prompt is too long",
+                "cause": cause,
+            },
+        }
+        assert not any(event["event"] == "end" for event in events)
+    assert "private provider detail" not in response.text
+
+
 def _post_with_system_prompt_override(_setup, caplog, query, system_prompt):
     """Invoke the POST /v1/query API with a system prompt override."""
     logging_config = LoggingConfig(app_log_level="debug")
@@ -902,11 +931,7 @@ def _post_with_system_prompt_override(_setup, caplog, query, system_prompt):
     logger = logging.getLogger("ols")
     logger.handlers = [caplog.handler]  # add caplog handler to logger
 
-    ml = mock_langchain_interface("test response")
-    with patch(
-        "ols.src.query_helpers.query_helper.load_llm",
-        new=mock_llm_loader(ml()),
-    ):
+    with _scripted_executor():
         conversation_id = suid.get_suid()
         response = pytest.client.post(
             "/v1/query",
@@ -951,122 +976,65 @@ def test_post_with_system_prompt_override_disabled(_setup, caplog):
     assert caplog.text.count("System prompt: " + system_prompt) == 0
 
 
-async def async_mock_invoke(yield_values):
-    """Mock async invoke_llm function to simulate LLM behavior."""
-    for value in yield_values:
-        yield value
+@pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
+def test_tool_calling(_setup, endpoint):
+    """Forward admitted tools to the executor and expose its tool events."""
+    tool = mock_tools_map[0]
+    labels = {
+        "provider": config.ols_config.default_provider,
+        "model": config.ols_config.default_model,
+    }
 
+    def sample(metric):
+        return REGISTRY.get_sample_value(metric, labels) or 0
 
-def create_tool_calling_side_effect():
-    """Create a side_effect function for tool calling test.
+    sent = "ols_llm_token_sent_total"
+    received = "ols_llm_token_received_total"
+    sent_before, received_before = sample(sent), sample(received)
 
-    Returns different responses based on call count:
-    - 1st call: yields tool_calls message (with tool_call_chunks for streaming detection)
-    - 2nd call: yields final response message (no tool calls → loop exits)
-    """
-    call_count = 0
-
-    def side_effect(*args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-
-        if call_count == 1:
-            return async_mock_invoke(
-                [
-                    AIMessageChunk(
-                        content="",
-                        response_metadata={"finish_reason": "tool_calls"},
-                        tool_call_chunks=[
-                            {
-                                "name": "get_namespaces_mock",
-                                "args": "{}",
-                                "id": "call_id1",
-                                "index": 0,
-                            },
-                        ],
-                    )
-                ]
-            )
-        return async_mock_invoke(
-            [
-                AIMessageChunk(content="You have 1 namespace.", response_metadata={}),
-                AIMessageChunk(content="", response_metadata={"finish_reason": "stop"}),
-            ]
+    def record_usage(request):
+        assert request.tools == [tool]
+        message = AIMessage(
+            content="You have 1 namespace.",
+            usage_metadata={"input_tokens": 5, "output_tokens": 3, "total_tokens": 8},
+        )
+        request.usage.on_llm_end(
+            SimpleNamespace(generations=[[SimpleNamespace(message=message)]])
         )
 
-    return side_effect
+    async def batch_query(*, request, on_event):
+        record_usage(request)
+        on_event(ToolCallEvent(name=tool.name, call_id="call-id", input="{}"))
+        on_event(ToolResultEvent(call_id="call-id", output="one namespace"))
+        return ResultEvent(text="You have 1 namespace.")
 
-
-def test_tool_calling(_setup, caplog) -> None:
-    """Check the REST API query endpoints when tool calling is enabled."""
-    endpoint = "/v1/query"
-    caplog.set_level(10)
-    mcp_servers = {"fake-server": {"transport": "http", "url": "http://fake-server"}}
+    async def streaming_query(*, request):
+        record_usage(request)
+        yield ToolCallEvent(name=tool.name, call_id="call-id", input="{}")
+        yield ToolResultEvent(call_id="call-id", output="one namespace")
+        yield StreamTextEvent(text="You have 1 namespace.")
+        yield ResultEvent(text="You have 1 namespace.")
 
     with (
-        patch("ols.utils.mcp_utils.config") as mock_config,
-        patch("ols.utils.mcp_utils.MultiServerMCPClient") as mock_mcp_client_cls,
         patch(
-            "ols.src.query_helpers.llm_execution_agent.LLMExecutionAgent._invoke_llm"
-        ) as mock_invoke,
-        patch(
-            "ols.src.query_helpers.docs_summarizer.TokenBudgetTracker.tools_round_budget",
-            new_callable=PropertyMock,
-            return_value=1000,
+            "ols.src.query_helpers.docs_summarizer.get_mcp_tools",
+            AsyncMock(return_value=[tool]),
         ),
+        _scripted_executor(batch_query=batch_query, streaming_query=streaming_query),
     ):
-        # Mock config for get_mcp_tools
-        mock_config.tools_rag = None
-        mock_config.mcp_servers.servers = [MagicMock()]  # Non-empty list
-
-        # Set tool budget on model config (normally computed by AppConfig when MCP is configured)
-        config.config.llm_providers.providers["p1"].models[
-            "m1"
-        ].max_tokens_for_tools = 2000
-
-        # Mock _gather_and_populate_tools to return tools
-        with patch(
-            "ols.utils.mcp_utils._gather_and_populate_tools",
-            new=AsyncMock(return_value=(mcp_servers, mock_tools_map)),
-        ):
-            # Set up the mock to return different values on each call
-            mock_invoke.side_effect = create_tool_calling_side_effect()
-
-            # Create mock tools map
-            mock_mcp_client_instance = AsyncMock()
-            mock_mcp_client_instance.get_tools.return_value = mock_tools_map
-            mock_mcp_client_cls.return_value = mock_mcp_client_instance
-
-            with (
-                patch(
-                    "ols.src.query_helpers.query_helper.load_llm",
-                    new=mock_llm_loader(None),
-                ),
-            ):
-                conversation_id = suid.get_suid()
-                response = pytest.client.post(
-                    endpoint,
-                    json={
-                        "conversation_id": conversation_id,
-                        "query": "How many namespaces are there in my cluster?",
-                    },
-                )
-                assert mock_invoke.call_count == 2
-
-                tool_messages = [
-                    message
-                    for message in mock_invoke.call_args_list[1].args[0].messages
-                    if isinstance(message, ToolMessage)
-                ]
-                assert len(tool_messages) == 1
-                assert tool_messages[0].tool_call_id == "call_id1"
-                assert NAMESPACES_OUTPUT.strip() in str(tool_messages[0].content)
-
-                assert "Tool: get_namespaces_mock" in caplog.text
-                assert NAMESPACES_OUTPUT.strip() not in caplog.text
-
-                assert response.status_code == requests.codes.ok
-                assert response.json()["response"] == "You have 1 namespace."
+        response = pytest.client.post(
+            endpoint,
+            json={"query": "How many namespaces?", **_streaming_kwargs(endpoint)},
+        )
+    assert response.status_code == 200
+    if endpoint == "/v1/query":
+        assert response.json()["response"] == "You have 1 namespace."
+        assert response.json()["tool_calls"][0]["name"] == tool.name
+        assert response.json()["tool_results"][0]["content"] == "one namespace"
+    else:
+        assert "You have 1 namespace." in response.text
+    assert sample(sent) - sent_before == 5
+    assert sample(received) - received_before == 3
 
 
 def test_tools_rag_cold_start_and_filtering(caplog) -> None:
@@ -1114,7 +1082,6 @@ def test_tools_rag_cold_start_and_filtering(caplog) -> None:
     mock_tools = [k8s_tool, file_tool]
 
     # Use standard mock LLM interface like other integration tests
-    ml = mock_langchain_interface("The cluster has 3 namespaces.")
 
     # Track populate_tools calls
     populate_calls = []
@@ -1127,8 +1094,8 @@ def test_tools_rag_cold_start_and_filtering(caplog) -> None:
     with (
         # Mock only the MCP client at the HTTP boundary
         patch("ols.utils.mcp_utils.MultiServerMCPClient") as mock_mcp_client_cls,
-        # Mock the LLM loader
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml())),
+        # Use a scripted executor
+        _scripted_executor(),
         # Mock the encode function to avoid model dependency in tests
         patch.object(config.tools_rag, "_encode", return_value=[0.1] * 384),
         patch.object(config.tools_rag, "populate_tools", side_effect=mock_populate),
@@ -1237,7 +1204,6 @@ def test_tools_rag_with_client_headers(caplog) -> None:
     mock_tools = [k8s_tool, client_tool]
 
     # Use standard mock LLM interface
-    ml = mock_langchain_interface("The result from client tool.")
 
     # Track populate_tools and remove_tools calls
     populate_calls = []
@@ -1252,8 +1218,8 @@ def test_tools_rag_with_client_headers(caplog) -> None:
     with (
         # Mock the MCP client
         patch("ols.utils.mcp_utils.MultiServerMCPClient") as mock_mcp_client_cls,
-        # Mock the LLM loader
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml())),
+        # Use a scripted executor
+        _scripted_executor(),
         # Mock ToolsRAG methods
         patch.object(config.tools_rag, "_encode", return_value=[0.1] * 384),
         patch.object(config.tools_rag, "populate_tools", side_effect=mock_populate),
@@ -1343,7 +1309,6 @@ def test_tools_rag_fallback_on_error(caplog) -> None:
     mock_tools = [k8s_tool, file_tool]
 
     # Use standard mock LLM interface
-    ml = mock_langchain_interface("Fallback response with all tools.")
 
     # Track populate_tools calls
     populate_calls = []
@@ -1354,8 +1319,8 @@ def test_tools_rag_fallback_on_error(caplog) -> None:
     with (
         # Mock the MCP client
         patch("ols.utils.mcp_utils.MultiServerMCPClient") as mock_mcp_client_cls,
-        # Mock the LLM loader
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml())),
+        # Use a scripted executor
+        _scripted_executor(),
         # Mock ToolsRAG methods
         patch.object(config.tools_rag, "_encode", return_value=[0.1] * 384),
         patch.object(config.tools_rag, "populate_tools", side_effect=mock_populate),

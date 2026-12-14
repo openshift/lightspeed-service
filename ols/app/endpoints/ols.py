@@ -14,7 +14,9 @@ from typing import Any, Generator, Optional, Union
 import psycopg2
 import pytz
 from fastapi import APIRouter, Depends, HTTPException, status
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import AIMessage, HumanMessage
+from lightspeed_agent_core.inspection.errors import ToolResultSafetyInspectionFailed
 
 from ols import config, constants
 from ols.app import metrics
@@ -34,17 +36,10 @@ from ols.app.models.models import (
     UnauthorizedResponse,
 )
 from ols.src.auth.auth import get_auth_dependency
-from ols.src.llms.llm_loader import LLMConfigurationError, resolve_provider_config
 from ols.src.query_helpers.attachment_appender import append_attachments_to_query
 from ols.src.query_helpers.docs_summarizer import DocsSummarizer
+from ols.src.query_helpers.history_support import persist_compacted_history
 from ols.src.quota.quota_limiter import QuotaLimiter
-from ols.src.quota.token_usage_history import TokenUsageHistory
-from ols.src.tools.tool_result_inspection import (
-    TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
-    TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
-    ToolResultInspectionError,
-    ToolResultRejectedError,
-)
 from ols.utils import errors_parsing, suid
 from ols.utils.audit_logger import AuditContext, AuditLogger
 from ols.utils.token_handler import PromptTooLongError
@@ -160,6 +155,13 @@ def conversation_request(
 
             store_cm = audit_ctx.span("request.store") if audit_ctx else nullcontext()
             with store_cm:
+                if summarizer_response.compacted_history is not None:
+                    persist_compacted_history(
+                        user_id=processed_request.user_id,
+                        conversation_id=processed_request.conversation_id,
+                        skip_user_id_check=processed_request.skip_user_id_check,
+                        history=summarizer_response.compacted_history,
+                    )
                 store_conversation_history(
                     processed_request.user_id,
                     processed_request.conversation_id,
@@ -202,16 +204,6 @@ def conversation_request(
             )
             output_tokens = calc_tokens(
                 summarizer_response.token_counter, "output_tokens"
-            )
-
-            consume_tokens(
-                config.quota_limiters,
-                config.token_usage_history,
-                processed_request.user_id,
-                input_tokens,
-                output_tokens,
-                llm_request.provider or config.ols_config.default_provider,
-                llm_request.model or config.ols_config.default_model,
             )
 
             available_quotas = get_available_quotas(
@@ -272,32 +264,6 @@ def get_available_quotas(
             available_quota = quota_limiter.available_quota(user_id)
             available_quotas[name] = available_quota
     return available_quotas
-
-
-def consume_tokens(
-    quota_limiters: Optional[list[QuotaLimiter]],
-    token_usage_history: Optional[TokenUsageHistory],
-    user_id: str,
-    input_tokens: int,
-    output_tokens: int,
-    provider: str,
-    model: str,
-) -> None:
-    """Consume tokens from cluster and/or user quotas."""
-    # check if token usage history is configured
-    if token_usage_history is not None:
-        token_usage_history.consume_tokens(
-            user_id, provider, model, input_tokens, output_tokens
-        )
-
-    # check if any quota limiter is configured
-    if quota_limiters is not None:
-        for quota_limiter in quota_limiters:
-            quota_limiter.consume_tokens(
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                subject_id=user_id,
-            )
 
 
 def process_request(auth: Any, llm_request: LLMRequest) -> ProcessedRequest:
@@ -554,24 +520,16 @@ def generate_response(
         )
         logger.debug("%s Generated response: %s", conversation_id, response)
         return response
-    except ToolResultRejectedError:
+    except ToolResultSafetyInspectionFailed:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
-                "response": TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
+                "response": constants.TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
                 "cause": "",
             },
         )
-    except ToolResultInspectionError:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "response": TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
-                "cause": "",
-            },
-        )
-    except PromptTooLongError as summarizer_error:
-        logger.error("Prompt is too long: %s", summarizer_error)
+    except (PromptTooLongError, ContextOverflowError) as summarizer_error:
+        logger.error("Prompt is too long: %s", type(summarizer_error).__name__)
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail={
@@ -615,15 +573,26 @@ def validate_requested_provider_model(llm_request: LLMRequest) -> None:
         # no validation, when provider & model are not sent with request
         return
 
-    try:
-        resolve_provider_config(provider, model, config.config.llm_providers)
-    except LLMConfigurationError as e:
-        metrics.llm_calls_failures_total.inc()
-        logger.error(e)
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"response": "Unable to process this request", "cause": str(e)},
+    providers = config.llm_config.providers
+    if provider not in providers:
+        cause = (
+            f"Provider '{provider}' is not a valid provider. "
+            f"Valid providers are: {list(providers)}"
         )
+    elif model not in providers[provider].models:
+        cause = (
+            f"Model '{model}' is not a valid model for provider '{provider}'. "
+            f"Valid models are: {list(providers[provider].models)}"
+        )
+    else:
+        return
+
+    metrics.llm_calls_failures_total.inc()
+    logger.error(cause)
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={"response": "Unable to process this request", "cause": cause},
+    )
 
 
 def store_conversation_history(

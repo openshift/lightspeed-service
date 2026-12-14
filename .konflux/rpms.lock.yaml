@@ -4,13 +4,6 @@ lockfileVendor: redhat
 arches:
 - arch: aarch64
   packages:
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/aarch64/appstream/os/Packages/c/cargo-1.84.1-1.el9_6.1.aarch64.rpm
-    repoid: rhel-9-for-aarch64-appstream-eus-rpms__9_DOT_6
-    size: 7738644
-    checksum: sha256:b2434331f45e87a2dcdf47e9c22bac31d23dfe29f5f3eec46f2edc2503c1f55e
-    name: cargo
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
   - url: https://cdn.redhat.com/content/eus/rhel9/9.6/aarch64/appstream/os/Packages/c/cmake-3.26.5-2.el9.aarch64.rpm
     repoid: rhel-9-for-aarch64-appstream-eus-rpms__9_DOT_6
     size: 7432689
@@ -46,20 +39,6 @@ arches:
     name: patch
     evr: 2.7.6-16.el9
     sourcerpm: patch-2.7.6-16.el9.src.rpm
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/aarch64/appstream/os/Packages/r/rust-1.84.1-1.el9_6.1.aarch64.rpm
-    repoid: rhel-9-for-aarch64-appstream-eus-rpms__9_DOT_6
-    size: 26095615
-    checksum: sha256:973f4c018d21e532bf5284b22a7a4268bf7044264aa10ab4ba4ea4ce7e1504d8
-    name: rust
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/aarch64/appstream/os/Packages/r/rust-std-static-1.84.1-1.el9_6.1.aarch64.rpm
-    repoid: rhel-9-for-aarch64-appstream-eus-rpms__9_DOT_6
-    size: 39284938
-    checksum: sha256:2f18af8dbdb74eaff09f88b93ffade8035b1b923eb801c6db2e4942e0d2ddaa3
-    name: rust-std-static
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
   - url: https://cdn.redhat.com/content/eus/rhel9/9.6/aarch64/baseos/os/Packages/e/ed-1.14.2-12.el9.aarch64.rpm
     repoid: rhel-9-for-aarch64-baseos-eus-rpms__9_DOT_6
     size: 78931
@@ -92,13 +71,6 @@ arches:
   module_metadata: []
 - arch: x86_64
   packages:
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/x86_64/appstream/os/Packages/c/cargo-1.84.1-1.el9_6.1.x86_64.rpm
-    repoid: rhel-9-for-x86_64-appstream-eus-rpms__9_DOT_6
-    size: 8282043
-    checksum: sha256:9691df7b74f95c7dffe3e720d919e1c25822c24af01215b02d1f10fe26339152
-    name: cargo
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
   - url: https://cdn.redhat.com/content/eus/rhel9/9.6/x86_64/appstream/os/Packages/c/cmake-3.26.5-2.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-appstream-eus-rpms__9_DOT_6
     size: 9159462
@@ -134,20 +106,6 @@ arches:
     name: patch
     evr: 2.7.6-16.el9
     sourcerpm: patch-2.7.6-16.el9.src.rpm
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/x86_64/appstream/os/Packages/r/rust-1.84.1-1.el9_6.1.x86_64.rpm
-    repoid: rhel-9-for-x86_64-appstream-eus-rpms__9_DOT_6
-    size: 28050740
-    checksum: sha256:852e55c0a6f42692c4e6a143ffc474f4da020481c0d33941e725b5e86c7ae312
-    name: rust
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
-  - url: https://cdn.redhat.com/content/eus/rhel9/9.6/x86_64/appstream/os/Packages/r/rust-std-static-1.84.1-1.el9_6.1.x86_64.rpm
-    repoid: rhel-9-for-x86_64-appstream-eus-rpms__9_DOT_6
-    size: 41181526
-    checksum: sha256:fcb9406a44a0f50dfc8f0ea132a6fc8f54c0dccd63f92a018edc96e8506644c3
-    name: rust-std-static
-    evr: 1.84.1-1.el9_6.1
-    sourcerpm: rust-1.84.1-1.el9_6.1.src.rpm
   - url: https://cdn.redhat.com/content/eus/rhel9/9.6/x86_64/baseos/os/Packages/e/ed-1.14.2-12.el9.x86_64.rpm
     repoid: rhel-9-for-x86_64-baseos-eus-rpms__9_DOT_6
     size: 79993

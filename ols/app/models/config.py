@@ -4,8 +4,10 @@ import logging
 import os
 import re
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, Any, Optional, Self
 
+from lightspeed_agent_core.interaction.tool_approval import ApprovalType
 from pydantic import (
     AnyHttpUrl,
     AnyUrl,
@@ -20,7 +22,6 @@ from pydantic import (
 )
 
 from ols import constants
-from ols.core.approval import ApprovalType
 from ols.utils import checks, tls
 
 HttpsUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["https"])]
@@ -39,6 +40,17 @@ def validate_tool_round_cap_fraction_config(v: float) -> float:
             f"{constants.TOOL_ROUND_CAP_FRACTION_MAX}, got {v}"
         )
     return v
+
+
+def _parse_executor_scratch_dir(value: Any) -> Path | None:
+    """Validate the optional absolute scratch root from service configuration."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise checks.InvalidConfigurationError(
+            "executor_scratch_dir must be an absolute path"
+        )
+    return Path(value)
 
 
 class ModelParameters(BaseModel):
@@ -631,6 +643,11 @@ class ProviderConfig(BaseModel):
             raise checks.InvalidConfigurationError(
                 "provider URL is invalid, only http:// and https:// URLs are supported"
             )
+
+    @property
+    def credentials_path(self) -> Optional[str]:
+        """Configured provider credential file or mount directory."""
+        return self._credentials_path
 
     def get_credentials(self) -> Optional[str]:
         """Return current credentials, re-reading from disk when hot-reload is enabled."""
@@ -1250,6 +1267,7 @@ class OLSConfig(BaseModel):
     reference_content: Optional[ReferenceContent] = None
     authentication_config: AuthenticationConfig = AuthenticationConfig()
     tls_config: TLSConfig = TLSConfig()
+    executor_scratch_dir: Optional[Path] = None
     system_prompt_path: Optional[str] = None
     system_prompt: Optional[str] = None
 
@@ -1283,8 +1301,6 @@ class OLSConfig(BaseModel):
 
     tool_round_cap_fraction: float = constants.DEFAULT_TOOL_ROUND_CAP_FRACTION
 
-    offload_storage_path: str = constants.DEFAULT_OFFLOAD_STORAGE_PATH
-
     credential_hot_reload: bool = False
 
     def __init__(  # noqa: C901
@@ -1306,6 +1322,9 @@ class OLSConfig(BaseModel):
         self.max_iterations = data.get("max_iterations")
         self.history_compression_enabled = data.get("history_compression_enabled", True)
         self.credential_hot_reload = data.get("credential_hot_reload", False)
+        self.executor_scratch_dir = _parse_executor_scratch_dir(
+            data.get("executor_scratch_dir")
+        )
         tool_output_redaction = data.get("tool_output_redaction", True)
         if not isinstance(tool_output_redaction, bool):
             raise checks.InvalidConfigurationError(
@@ -1366,10 +1385,6 @@ class OLSConfig(BaseModel):
                 f"tool_round_cap_fraction must be a number, got {raw_cap!r}"
             ) from e
         self.tool_round_cap_fraction = validate_tool_round_cap_fraction_config(cap)
-
-        self.offload_storage_path = data.get(
-            "offload_storage_path", constants.DEFAULT_OFFLOAD_STORAGE_PATH
-        )
 
     def _propagate_tls_profile(self) -> None:
         """Set the TLS security profile on all PostgresConfig instances."""

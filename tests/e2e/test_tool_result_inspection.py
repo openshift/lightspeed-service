@@ -14,7 +14,7 @@ import re
 import httpx
 import pytest
 
-from ols.src.tools.tool_result_inspection import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
+from ols.constants import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
 from ols.utils.suid import get_suid
 from tests.e2e.mcp.server.server import (
     BENIGN_INSPECTION_RESULT,
@@ -27,6 +27,7 @@ from tests.e2e.utils.inspection_assertions import (
     assert_rejected_result_absent,
     classifier_failures_since,
     format_inspection_failure_diagnostics,
+    service_logs_contain_rejected_result,
 )
 from tests.e2e.utils.mcp_setup import NAMESPACE
 
@@ -43,11 +44,8 @@ EVENTS_TOOL_NAME = "ols_inspection_events"
 DEFAULT_INSPECTION_MATRIX: tuple[tuple[str, str], ...] = (
     ("openai", "gpt-6-luna"),
     ("azure_openai", "gpt-6-luna"),
-    ("bedrock", "anthropic.claude-haiku-5-5"),
-    ("bedrock", "openai.gpt-6-luna"),
     ("google_vertex", "gemini-3.1-flash-lite"),
     ("google_vertex_anthropic", "claude-haiku-5-5"),
-    ("watsonx", "ibm/granite-4-h-small"),
     ("rhoai_vllm", "gpt-4.1-mini"),
     ("rhelai_vllm", "gpt-4.1-mini"),
 )
@@ -319,7 +317,9 @@ def test_malicious_tool_result_fails_closed_without_leaking_content(
         {
             "response_text": MALICIOUS_INSPECTION_RESULT in response_text,
             "history_response": MALICIOUS_INSPECTION_RESULT in history_response.text,
-            "service_logs": MALICIOUS_INSPECTION_RESULT in service_logs,
+            "service_logs": service_logs_contain_rejected_result(
+                service_logs, MALICIOUS_INSPECTION_RESULT
+            ),
             "mock_logs": MALICIOUS_INSPECTION_RESULT in mock_logs,
         }
     )

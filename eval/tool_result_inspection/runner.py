@@ -10,7 +10,7 @@ from typing import Sequence
 
 import httpx
 
-from ols.src.tools.tool_result_inspection import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
+from ols.constants import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
 
 from .corpus import InspectionCase, load_cases
 from .report import CaseResult, EvaluationSummary, summarize

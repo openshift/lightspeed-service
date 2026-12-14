@@ -5,17 +5,15 @@ from collections import OrderedDict
 from dataclasses import field
 from typing import Any, Literal, Optional, Self, Union
 
-from langchain_core.language_models.llms import LLM
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+
+# Compatibility re-exports for existing service callers.
+# pylint: disable=useless-import-alias,unused-import
+from lightspeed_agent_core.execution_types import StreamChunkType as StreamChunkType
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.dataclasses import dataclass
 
 from ols.constants import MEDIA_TYPE_JSON, MEDIA_TYPE_TEXT, QueryMode
-
-# Compatibility re-exports for existing service callers.
-# pylint: disable=useless-import-alias,unused-import
-from ols.core.events import StreamChunkType as StreamChunkType
-from ols.core.events import StreamedChunk as StreamedChunk
 
 # pylint: enable=useless-import-alias,unused-import
 from ols.src.prompts.prompts import QUERY_SYSTEM_INSTRUCTION
@@ -758,36 +756,16 @@ class TokenCounter:
     """Model representing token counter.
 
     Attributes:
-        llm: LLM instance
         input_tokens: number of tokens sent to LLM
         output_tokens: number of text tokens received from LLM
         reasoning_tokens: number of reasoning summary tokens received from LLM
         llm_calls: number of LLM calls
     """
 
-    llm: Optional[LLM] = None
     input_tokens: int = 0
     output_tokens: int = 0
     reasoning_tokens: int = 0
     llm_calls: int = 0
-
-
-@dataclass
-class ToolCall:
-    """Model representing a tool call.
-
-    Attributes:
-        name: The name of the tool.
-        args: The arguments for the tool.
-    """
-
-    name: str
-    args: dict
-
-    @classmethod
-    def from_langchain_tool_call(cls, message: dict) -> "ToolCall":
-        """Create a ToolCall from a langchain tool call."""
-        return cls(name=message["name"], args=message["args"])
 
 
 @dataclass
@@ -801,6 +779,7 @@ class SummarizerResponse:
         token_counter: Input and output tokens counters.
         tool_calls: List of tool requests.
         tool_results: List of tool results.
+        compacted_history: Replacement prior turns, when Base changed them.
     """
 
     response: str
@@ -809,6 +788,7 @@ class SummarizerResponse:
     token_counter: Optional[TokenCounter]
     tool_calls: list[dict] = field(default_factory=list)
     tool_results: list[dict] = field(default_factory=list)
+    compacted_history: tuple[tuple[str, str], ...] | None = None
 
 
 class CacheEntry(BaseModel):
@@ -1124,3 +1104,18 @@ class ToolApprovalDecisionRequest(BaseModel):
             ]
         },
     }
+
+
+@dataclass
+class StreamedChunk:
+    """Represents a chunk of streamed data from the LLM.
+
+    Attributes:
+        type: The type of chunk (text, tool_call, tool_result, history events, or end)
+        text: The text content of the chunk (for text chunks)
+        data: Additional data associated with the chunk (for non-text chunks)
+    """
+
+    type: StreamChunkType
+    text: str = ""
+    data: dict[str, Any] = field(default_factory=dict)

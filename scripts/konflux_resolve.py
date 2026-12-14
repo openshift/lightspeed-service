@@ -1114,7 +1114,7 @@ def uv_resolve(
                         os.path.join(
                             KONFLUX_DIR, f"requirements.hashes.{kind}{suffix}.txt"
                         )
-                        for kind in ("wheel", "source", "wheel.pypi")
+                        for kind in ("wheel", "source")
                     ]
                 )
             )
@@ -1284,7 +1284,7 @@ def resolve_environment(
         preferences = read_pins(
             [
                 os.path.join(KONFLUX_DIR, f"requirements.hashes.{kind}{suffix}.txt")
-                for kind in ("wheel", "source", "wheel.pypi")
+                for kind in ("wheel", "source")
             ]
             + [
                 os.path.join(KONFLUX_DIR, f"requirements-build{suffix}.txt"),
@@ -1538,6 +1538,10 @@ def publish_environment(
         | set(build_buckets["rhoai_wheel"])
         | set(build_buckets["pypi_wheel"])
     )
+    if runtime_buckets["pypi_wheel"]:
+        raise ValueError(
+            "Service runtime dependencies must use Red Hat wheels or PyPI sdists"
+        )
     with tempfile.TemporaryDirectory(prefix="ols-outputs-", dir=KONFLUX_DIR) as scratch:
         outputs = {
             f"requirements.hashes.wheel{suffix}.txt": (
@@ -1546,10 +1550,6 @@ def publish_environment(
             ),
             f"requirements.hashes.source{suffix}.txt": (
                 _source_artifacts(runtime_buckets["pypi_sdist"]),
-                "https://pypi.org/simple",
-            ),
-            f"requirements.hashes.wheel.pypi{suffix}.txt": (
-                runtime_buckets["pypi_wheel"],
                 "https://pypi.org/simple",
             ),
             f"requirements.hermetic{suffix}.txt": (
@@ -1581,15 +1581,6 @@ def publish_environment(
             generated = os.path.join(scratch, f"pipeline-{number}.yaml")
             shutil.copyfile(target, generated)
             patch_tekton_packages(generated, binary_names)
-            content = Path(generated).read_text(encoding="utf-8")
-            wheel_file = f"requirements.hashes.wheel.pypi{suffix}.txt"
-            source_file = f"requirements.hashes.source{suffix}.txt"
-            if f'"{wheel_file}"' not in content:
-                content = content.replace(
-                    f'"{source_file}",',
-                    f'"{source_file}",\n            "{wheel_file}",',
-                )
-            Path(generated).write_text(content, encoding="utf-8")
             staged.append((generated, target))
         for generated, target in staged:
             os.replace(generated, target)

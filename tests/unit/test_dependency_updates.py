@@ -262,11 +262,11 @@ class BuildDiscoveryTests(unittest.TestCase):
 class OutputAndCliTests(unittest.TestCase):
     """Publish only compatible selected versions and validate the CLI early."""
 
-    def test_containerfile_installs_prefetched_runtime_pypi_wheels(self):
-        """Install the PyPI-wheel lock alongside the RHOAI and source locks."""
+    def test_containerfile_installs_prefetched_pypi_sources(self):
+        """Install PyPI source pins without a separate wheel manifest."""
         containerfile = (ROOT / "Containerfile").read_text(encoding="utf-8")
-        self.assertIn(".konflux/requirements.hashes.wheel.pypi.txt", containerfile)
-        self.assertIn("-r requirements.hashes.wheel.pypi.txt", containerfile)
+        self.assertNotIn("requirements.hashes.wheel.pypi.txt", containerfile)
+        self.assertIn("-r requirements.hashes.source.txt", containerfile)
 
     def test_cli_requires_package_and_version_together(self):
         """Reject incomplete targeted updates before reading project inputs."""

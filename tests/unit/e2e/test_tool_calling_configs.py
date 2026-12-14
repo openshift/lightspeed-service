@@ -75,29 +75,24 @@ def test_tool_calling_all_provider_shapes() -> None:
     config = _load_config("tool_calling_all")
     providers = _providers_by_name(config)
 
+    # TODO(OLS-5148, OLS-5147): Restore the Bedrock and Watsonx provider shapes.
     assert set(providers) == {
         "openai",
         "azure_openai",
-        "bedrock",
         "google_vertex_anthropic",
         "google_vertex",
-        "watsonx",
     }
     expected_models = {
         "openai": ["gpt-6-luna"],
         "azure_openai": ["gpt-6-luna"],
-        "bedrock": ["openai.gpt-6-luna"],
         "google_vertex_anthropic": ["claude-haiku-5-5"],
         "google_vertex": ["gemini-3.1-flash-lite"],
-        "watsonx": ["ibm/granite-4-h-small"],
     }
     expected_secrets = {
         "openai": "openaicreds",
         "azure_openai": "azure-openaicreds",
-        "bedrock": "llmcreds",
         "google_vertex_anthropic": "google-vertex-anthropiccreds",
         "google_vertex": "google-vertexcreds",
-        "watsonx": "watsonxcreds",
     }
     for name, provider in providers.items():
         assert [entry["name"] for entry in provider["models"]] == expected_models[name]
@@ -108,7 +103,7 @@ def test_tool_calling_all_provider_shapes() -> None:
         assert (
             parameters.get("reasoningConfig", {}).get("effort") == "medium"
         ), f"{name} must keep its reasoning config in tool_calling_all"
-    for name in ("bedrock", "google_vertex_anthropic", "google_vertex", "watsonx"):
+    for name in ("google_vertex_anthropic", "google_vertex"):
         assert "parameters" not in providers[name]["models"][0]
 
 

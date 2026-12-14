@@ -32,13 +32,6 @@ spec:
           reasoningConfig:
             effort: medium
       url: https://ols-test.openai.azure.com/
-    - name: bedrock
-      type: bedrock
-      url: https://bedrock-mantle.us-east-1.api.aws
-      credentialsSecretRef:
-        name: llmcreds
-      models:
-      - name: openai.gpt-6-luna
     - name: google_vertex_anthropic
       type: google_vertex_anthropic
       credentialsSecretRef:
@@ -59,13 +52,6 @@ spec:
         projectID: openshift-lightspeed-tests
         location: global
       url: https://aiplatform.googleapis.com/
-    - name: watsonx
-      type: watsonx
-      credentialsSecretRef:
-        name: watsonxcreds
-      projectID: ad629765-c373-4731-9d69-dc701724c081
-      models:
-      - name: ibm/granite-4-h-small
   ols:
     defaultModel: gpt-6-luna
     defaultProvider: openai

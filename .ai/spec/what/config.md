@@ -69,7 +69,7 @@ The YAML file has four top-level sections:
 | `ols_config.tls_config` | object | -- | Service endpoint TLS certificate and key paths | see what/security.md |
 | `ols_config.proxy_config` | object | from env | HTTPS proxy URL, CA cert, no-proxy hosts | -- |
 | `ols_config.query_filters` | list | none | PII redaction patterns (name, regex, replacement) | see what/security.md |
-| `ols_config.tool_output_redaction` | bool | true | Enable chat execution-loop tool-result redaction, including offload read/search results; explicit false is preserved and non-booleans are rejected. MCP Apps resources and direct app tool calls are out of scope. | see what/tool-output-redaction.md |
+| `ols_config.tool_output_redaction` | bool | true | Enable Base chat tool-result redaction; explicit false is preserved and non-booleans are rejected. MCP Apps resources and direct app tool calls are out of scope. | see what/tool-output-redaction.md |
 | `ols_config.logging_config` | object | INFO/WARNING | Log levels per component | see what/observability.md |
 | `ols_config.user_data_collection` | object | all disabled | Feedback and transcript collection settings | see what/observability.md |
 | `ols_config.tool_filtering` | object | none | Tool RAG filtering parameters | see what/tools.md |
@@ -79,7 +79,8 @@ The YAML file has four top-level sections:
 | `ols_config.reference_content` | object | none | RAG index paths and embeddings model | see what/rag.md |
 | `ols_config.openshift_docs_mcp` | object | none | Dedicated RHOKP MCP endpoint and result limit for OpenShift docs search | see what/rag.md |
 | `ols_config.system_prompt_path` | string | none | Path to file containing custom system prompt | -- |
-| `ols_config.history_compression_enabled` | bool | true | Toggle conversation history compression | -- |
+| `ols_config.executor_scratch_dir` | path | unset | Optional absolute writable scratch root. Validated at startup; used to create per-request temporary directories. Does not enable host tools or disk offload. | -- |
+| `ols_config.history_compression_enabled` | bool | true | Legacy parsed option; it does not control compaction in the Base execution path. | -- |
 | `ols_config.max_iterations` | int | mode-dependent | Tool-calling loop iteration cap (ask=5, troubleshooting=35) | -- |
 | `ols_config.tool_round_cap_fraction` | float | 0.6 | Max fraction of remaining tool token budget usable per round (0.3--0.8) | -- |
 | `ols_config.guardrails.tool_result_inspection.enabled` | bool | true | Enable LLM inspection of model-visible tool results and errors | see what/tools.md |

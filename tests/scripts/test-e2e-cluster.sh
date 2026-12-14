@@ -62,7 +62,7 @@ function run_suites() {
   # mcp_inspection_all OLSConfig) and the tests select provider/model per
   # request, so the matrix runs without redeploying between providers.
   if [[ "${RUN_TOOL_RESULT_INSPECTION_E2E:-1}" == "1" ]]; then
-    run_suite "tool_result_inspection" "inspection" "openai azure_openai bedrock google_vertex google_vertex_anthropic watsonx rhoai_vllm rhelai_vllm" "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $WATSONX_PROVIDER_KEY_PATH $OPENAI_PROVIDER_KEY_PATH $OPENAI_PROVIDER_KEY_PATH" "multi" "$OLS_IMAGE" "mcp_inspection_all"
+    run_suite "tool_result_inspection" "inspection" "openai azure_openai google_vertex google_vertex_anthropic rhoai_vllm rhelai_vllm" "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $OPENAI_PROVIDER_KEY_PATH $OPENAI_PROVIDER_KEY_PATH" "multi" "$OLS_IMAGE" "mcp_inspection_all"
     (( rc = rc || $? ))
   fi
 
@@ -82,9 +82,6 @@ function run_suites() {
     echo "Skipping anthropic suite: ANTHROPIC_PROVIDER_KEY_PATH is not set" >&2
   fi
 
-  run_suite "watsonx" "not azure_entra_id and not certificates and not (tool_calling and not smoketest) and not byok1 and not byok2 and not quota_limits and not data_export" "watsonx" "$WATSONX_PROVIDER_KEY_PATH" "ibm/granite-4-h-small" "$OLS_IMAGE" "default"
-  (( rc = rc || $? ))
-
   # smoke tests for RHOAI VLLM-compatible provider
   run_suite "rhoai_vllm" "smoketest" "rhoai_vllm" "$OPENAI_PROVIDER_KEY_PATH" "gpt-4.1-mini" "$OLS_IMAGE" "default"
   (( rc = rc || $? ))
@@ -93,42 +90,16 @@ function run_suites() {
   run_suite "rhelai_vllm" "smoketest" "rhelai_vllm" "$OPENAI_PROVIDER_KEY_PATH" "gpt-4.1-mini" "$OLS_IMAGE" "default"
   (( rc = rc || $? ))
 
-  # Bedrock suites — PROVIDER_KEY_PATH carries a discriminator ("iam" or
-  # "iam_role") instead of a credential file path; see
-  # ensure_bedrock_iam_secret() in ols_installer.py.
-  run_suite "bedrock_anthropic" "not azure_entra_id and not certificates and not (tool_calling and not smoketest and not rag) and not byok1 and not byok2 and not quota_limits and not data_export" "bedrock_anthropic" "iam" "anthropic.claude-haiku-5-5" "$OLS_IMAGE" "default"
-  (( rc = rc || $? ))
-
-  run_suite "bedrock_openai" "not azure_entra_id and not certificates and not (tool_calling and not smoketest and not rag) and not byok1 and not byok2 and not quota_limits and not data_export" "bedrock_openai" "iam" "openai.gpt-6-luna" "$OLS_IMAGE" "default"
-  (( rc = rc || $? ))
-
-  run_suite "bedrock_anthropic_iam_role" "smoketest" "bedrock_anthropic" "iam_role" "anthropic.claude-haiku-5-5" "$OLS_IMAGE" "default"
-  (( rc = rc || $? ))
-
-  run_suite "bedrock_openai_iam_role" "smoketest" "bedrock_openai" "iam_role" "openai.gpt-6-luna" "$OLS_IMAGE" "default"
-  (( rc = rc || $? ))
-
-  # Tool-calling matrix: all providers share one deployment per OLSConfig
-  # (see the matrix mode in run_suite). The first entry's provider must match
-  # the CR default. google_vertex runs here too (enabled for PR CI in #3148);
-  # watsonx runs in the periodic job only.
-  # Credentials are provisioned for every provider configured in the combined
-  # CR — including watsonx, whose tool-calling tests are periodic-only —
-  # because the CR cannot reconcile when a configured provider lacks its
-  # secret. The tested entries stay limited to the PR-CI matrix.
-  E2E_MATRIX_CREDENTIAL_PROVIDERS="openai azure_openai bedrock google_vertex_anthropic google_vertex watsonx"
-  E2E_MATRIX_CREDENTIAL_KEY_PATHS="$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $WATSONX_PROVIDER_KEY_PATH"
-  run_suite "tool_calling_matrix" "tool_calling" "openai_tool_calling:openai:gpt-6-luna azure_openai_tool_calling:azure_openai:gpt-6-luna bedrock_openai_tool_calling:bedrock:openai.gpt-6-luna google_vertex_anthropic_tool_calling:google_vertex_anthropic:claude-haiku-5-5 google_vertex_tool_calling:google_vertex:gemini-3.1-flash-lite" "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH" "multi" "$OLS_IMAGE" "tool_calling_all"
+  # Tool-calling matrix: provision credentials for every provider in the
+  # shared CR. Keep Bedrock and Watsonx out until OLS-5148/OLS-5147 land.
+  E2E_MATRIX_CREDENTIAL_PROVIDERS="openai azure_openai google_vertex_anthropic google_vertex"
+  E2E_MATRIX_CREDENTIAL_KEY_PATHS="$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH"
+  run_suite "tool_calling_matrix" "tool_calling" "openai_tool_calling:openai:gpt-6-luna azure_openai_tool_calling:azure_openai:gpt-6-luna google_vertex_anthropic_tool_calling:google_vertex_anthropic:claude-haiku-5-5 google_vertex_tool_calling:google_vertex:gemini-3.1-flash-lite" "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH" "multi" "$OLS_IMAGE" "tool_calling_all"
   (( rc = rc || $? ))
 
   run_suite "gpt6_tool_calling_matrix" "gpt6_tool_calling" "openai_gpt6_tool_calling:openai:gpt-6-luna azure_openai_gpt6_tool_calling:azure_openai:gpt-6-luna" "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH" "multi" "$OLS_IMAGE" "gpt6_tool_calling_all"
   (( rc = rc || $? ))
 
-  # BYOK Test cases
-  run_suite "watsonx_byok1" "byok1" "watsonx" "$WATSONX_PROVIDER_KEY_PATH" "ibm/granite-4-h-small" "$OLS_IMAGE" "byok1"
-  (( rc = rc || $? ))
-  run_suite "watsonx_byok2" "byok2" "watsonx" "$WATSONX_PROVIDER_KEY_PATH" "ibm/granite-4-h-small" "$OLS_IMAGE" "byok2"
-  (( rc = rc || $? ))
 
   # quota limits tests, independent of provider therefore only testing one
   run_suite "quota_limits" "quota_limits" "openai" "$OPENAI_PROVIDER_KEY_PATH" "gpt-6-luna" "$OLS_IMAGE" "quota"

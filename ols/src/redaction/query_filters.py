@@ -2,9 +2,10 @@
 
 from typing import cast
 
+from lightspeed_agent_core.redaction.engine import RedactionRule, RuleSet
+from lightspeed_agent_core.redaction.engine import Redactor as EngineRedactor
+
 from ols.app.models.config import QueryFilter
-from ols.core.redaction.engine import RedactionRule, RuleSet
-from ols.core.redaction.engine import Redactor as EngineRedactor
 
 
 class QueryFiltersRedactor:

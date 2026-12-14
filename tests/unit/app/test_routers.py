@@ -26,10 +26,12 @@ class MockFastAPI:
     def __init__(self):
         """Initialize mock class."""
         self.routers = []
+        self.registrations = []
 
     def include_router(self, router, prefix=None):
         """Register new router."""
         self.routers.append(router)
+        self.registrations.append((router, prefix))
 
 
 def test_include_routers():
@@ -38,7 +40,7 @@ def test_include_routers():
     include_routers(app)
 
     # are all routers added?
-    assert len(app.routers) == 10
+    assert len(app.routers) == 11
     assert authorized.router in app.routers
     assert conversations.router in app.routers
     assert feedback.router in app.routers
@@ -46,6 +48,11 @@ def test_include_routers():
     assert mcp_apps.router in app.routers
     assert mcp_client_headers.router in app.routers
     assert tool_approvals.router in app.routers
+    assert (tool_approvals.continuation_router, "/v1") in app.registrations
+    assert any(
+        route.path == "/continuations/decision" and "POST" in route.methods
+        for route in tool_approvals.continuation_router.routes
+    )
     assert metrics.router in app.routers
     assert ols.router in app.routers
     assert streaming_ols.router in app.routers

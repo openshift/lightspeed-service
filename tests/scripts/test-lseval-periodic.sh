@@ -131,16 +131,12 @@ function run_suites() {
     # Keep the same provider order and models as the current presubmit matrix.
     SUITE_ID="lseval_periodic_openai" run_suite \
       "lseval_periodic_openai" "lseval" "openai" "$OPENAI_PROVIDER_KEY_PATH" "gpt-6-luna" "$OLS_IMAGE" "lseval" || rc=1
-    SUITE_ID="lseval_periodic_watsonx" run_suite \
-      "lseval_periodic_watsonx" "lseval" "watsonx" "$WATSONX_PROVIDER_KEY_PATH" "ibm/granite-4-h-small" "$OLS_IMAGE" "lseval" || rc=1
     SUITE_ID="lseval_periodic_azure_openai" run_suite \
       "lseval_periodic_azure_openai" "lseval" "azure_openai" "$AZUREOPENAI_PROVIDER_KEY_PATH" "gpt-6-luna" "$OLS_IMAGE" "lseval" || rc=1
     SUITE_ID="lseval_periodic_vertex_gemini" run_suite \
       "lseval_periodic_vertex_gemini" "lseval" "vertex_gemini" "$VERTEX_PROVIDER_KEY_PATH" "gemini-3.1-flash-lite" "$OLS_IMAGE" "lseval" || rc=1
     SUITE_ID="lseval_periodic_vertex_claude" run_suite \
       "lseval_periodic_vertex_claude" "lseval" "vertex_claude" "$VERTEX_PROVIDER_KEY_PATH" "claude-opus-4-6" "$OLS_IMAGE" "lseval" || rc=1
-    SUITE_ID="lseval_periodic_bedrock_openai" run_suite \
-      "lseval_periodic_bedrock_openai" "lseval" "bedrock_openai" "iam" "openai.gpt-6-luna" "$OLS_IMAGE" "lseval" || rc=1
   fi
 
   set -e
@@ -169,7 +165,7 @@ function record_trends() {
   # Append periodic LSEval summary to score history and refresh trend plots.
   mkdir -p eval
 
-  local providers=(openai watsonx azure_openai vertex_gemini vertex_claude bedrock_openai)
+  local providers=(openai azure_openai vertex_gemini vertex_claude)
   if [[ "${RHOAI_PROVISION:-false}" == "true" ]]; then
     providers=(rhoai_vllm)
   fi

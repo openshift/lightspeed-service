@@ -3,39 +3,36 @@
 import asyncio
 import json
 import logging
-from contextlib import aclosing, nullcontext
+from contextlib import ExitStack, aclosing, nullcontext
+from tempfile import TemporaryDirectory
 from typing import Any, AsyncGenerator, Coroutine, Optional
 
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+)
 from langchain_core.tools.structured import StructuredTool
+from lightspeed_agent_core.execution_types import ProviderQueryOptions
+from lightspeed_agent_core.providers.token_usage import InvocationUsage
 from llama_index.core.retrievers import BaseRetriever
 
 from ols import config, constants
 from ols.app.models.models import (
+    CacheEntry,
     RagChunk,
     StreamChunkType,
     StreamedChunk,
     SummarizerResponse,
 )
-from ols.constants import GenericLLMParameters
-from ols.core.rhokp_mcp import (
-    get_openshift_docs_tool,
-    initialize_rhokp_mcp,
-)
-from ols.core.skills.skills_rag import create_skill_support_tool
 from ols.src.auth.k8s import CLUSTER_VERSION_UNAVAILABLE, K8sClientSingleton
 from ols.src.prompts.prompt_generator import GeneratePrompt
-from ols.src.query_helpers.history_support import prepare_history
-from ols.src.query_helpers.llm_execution_agent import (
-    LLMExecutionAgent,
-    log_tool_loop_iteration,
-)
+from ols.src.query_helpers.agent_stream import stream_agent
 from ols.src.query_helpers.query_helper import QueryHelper
-from ols.src.tools.offloaded_content import OffloadManager
-from ols.src.tools.tool_result_inspection import (
-    ToolResultClassifier,
-    ToolResultInspectionError,
+from ols.src.quota.quota_limiter import consume_tokens
+from ols.src.tools.rhokp import (
+    get_openshift_docs_tool,
+    initialize_rhokp_mcp,
 )
 from ols.utils.audit_logger import AuditContext
 from ols.utils.mcp_utils import ClientHeaders, build_mcp_config, get_mcp_tools
@@ -47,24 +44,6 @@ from ols.utils.token_handler import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _disable_classifier_reasoning(model: Any) -> None:
-    """Strip the main request's reasoning configuration from the classifier.
-
-    The classifier produces one small structured decision, so reasoning
-    offers no benefit and its tokens count against the same output limit,
-    which can truncate the decision before it is produced. Keep the main
-    agent's reasoning configuration untouched.
-    """
-    if getattr(model, "thinking", None) is not None:
-        model.thinking = None
-    model_kwargs = getattr(model, "model_kwargs", None)
-    if isinstance(model_kwargs, dict):
-        model_kwargs.pop("thinking", None)
-    extra_fields = getattr(model, "additional_model_request_fields", None)
-    if isinstance(extra_fields, dict):
-        extra_fields.pop("thinking", None)
 
 
 def run_async_safely(coro: Coroutine[Any, Any, Any]) -> Any:
@@ -102,8 +81,12 @@ class DocsSummarizer(QueryHelper):
         """
         super().__init__(*args, **kwargs)
         self._audit_ctx = audit_ctx
-        self._prepare_llm()
         self.streaming = streaming
+        if self.provider is None or self.model is None:
+            raise ValueError("No provider and model configured for this query")
+        self._route = (self.provider, self.model)
+        self.provider_config = config.llm_config.providers[self.provider]
+        self.model_config = self.provider_config.models[self.model]
         self._cluster_version = (
             K8sClientSingleton.get_cluster_version()
             if self._mode == constants.QueryMode.TROUBLESHOOTING
@@ -147,44 +130,11 @@ class DocsSummarizer(QueryHelper):
         )
         self._tracker.set_tool_loop_max_rounds(self._get_max_iterations())
 
-        tool_result_classifier = None
-        if self._tool_calling_enabled and tool_result_inspection_enabled:
-            # No classifier-specific output-token cap: thinking models count
-            # reasoning tokens against max_output_tokens, so a small cap can
-            # truncate the structured decision before it is produced (OLS-4653).
-            # The classifier uses the provider/model default response budget.
-            classifier_llm = self.llm_loader(self.provider, self.model, {})
-            if not hasattr(classifier_llm, "with_structured_output"):
-                raise ToolResultInspectionError(
-                    "tool-result classifier requires structured output support"
-                )
-            _disable_classifier_reasoning(classifier_llm)
-            tool_result_classifier = ToolResultClassifier(
-                classifier_llm, provider_type=self.provider_config.type
-            )
-            logger.info(
-                "Tool-result classifier initialized for provider=%s, model=%s",
-                self.provider,
-                self.model,
-            )
-
-        self._tool_result_classifier = tool_result_classifier
-        self._llm_agent = LLMExecutionAgent(
-            bare_llm=self.bare_llm,
-            model=self.model,
-            provider=self.provider,
-            provider_type=self.provider_config.type,
-            model_config=self.model_config,
-            streaming=self.streaming,
-            token_budget_tracker=self._tracker,
-            audit_ctx=self._audit_ctx,
-            tool_result_classifier=tool_result_classifier,
-        )
-
     async def _resolve_tools_for_request(
         self, mcp_tools_query: str
-    ) -> list[StructuredTool]:
-        """Load generic MCP tools and append the dedicated RHOKP docs tool."""
+    ) -> tuple[list[StructuredTool], list[str]]:
+        """Load MCP tools and return the trusted RHOKP registration separately."""
+        trusted_names: list[str] = []
         if self._openshift_docs_mcp is not None:
             await initialize_rhokp_mcp(self._openshift_docs_mcp)
         tools = await get_mcp_tools(
@@ -203,21 +153,10 @@ class DocsSummarizer(QueryHelper):
                     reserved_tool_name,
                 )
                 tools = [tool for tool in tools if tool.name != reserved_tool_name]
-            tools.append(get_openshift_docs_tool(self._openshift_docs_mcp))
-        return tools
-
-    def _prepare_llm(self) -> None:
-        """Prepare the LLM configuration."""
-        self.provider_config = config.llm_config.providers.get(self.provider)
-        self.model_config = self.provider_config.models.get(self.model)
-        self.generic_llm_params = {
-            GenericLLMParameters.MAX_TOKENS_FOR_RESPONSE: self.model_config.parameters.max_tokens_for_response  # noqa: E501
-        }
-        self.bare_llm = self.llm_loader(
-            self.provider,
-            self.model,
-            self.generic_llm_params,
-        )
+            docs_tool = get_openshift_docs_tool(self._openshift_docs_mcp)
+            tools.append(docs_tool)
+            trusted_names.append(docs_tool.name)
+        return tools, trusted_names
 
     async def _prepare_prompt_context(
         self,
@@ -316,74 +255,7 @@ class DocsSummarizer(QueryHelper):
             ]
         )
 
-    def _build_final_prompt(
-        self,
-        query: str,
-        history: list[BaseMessage],
-        rag_chunks: list[RagChunk],
-        skill_content: Optional[str] = None,
-        *,
-        tool_definitions_tokens: int = 0,
-    ) -> tuple[ChatPromptTemplate, dict[str, str]]:
-        """Build the final LLM prompt and charge the token budget.
-
-        Args:
-            query: The user query.
-            history: Truncated conversation history.
-            rag_chunks: Retrieved RAG chunks.
-            skill_content: Optional skill body to inject into the prompt.
-            tool_definitions_tokens: Token count for MCP tool schemas (not in the
-                formatted prompt string); included in the prompt-budget check.
-
-        Returns:
-            Tuple of (prompt_template, llm_input_values).
-        """
-        rag_context = [rag_chunk.text for rag_chunk in rag_chunks]
-        if len(rag_context) == 0:
-            logger.debug("Using llm to answer the query without reference content")
-
-        final_prompt, llm_input_values = GeneratePrompt(
-            query,
-            rag_context,
-            history,
-            self._system_prompt,
-            self._tool_calling_enabled,
-            self._mode,
-            self._cluster_version,
-            skill_content=skill_content,
-            openshift_docs_tool_guidance=self._openshift_docs_tool_prompt_guidance,
-            byok_active=self._byok_active,
-        ).generate_prompt(self.model)
-
-        log_tool_loop_iteration(
-            self._tracker, 0, self._get_max_iterations(), "prompt_built"
-        )
-        if (
-            self._tracker.total_used + tool_definitions_tokens
-            > self._tracker.prompt_budget
-        ):
-            if tool_definitions_tokens > 0:
-                raise PromptTooLongError(
-                    f"Tool definitions ({tool_definitions_tokens} tokens) with current "
-                    f"request ({self._tracker.total_used} tokens) exceed prompt budget "
-                    f"({self._tracker.prompt_budget} tokens)"
-                )
-            raise PromptTooLongError(
-                f"Prompt ({self._tracker.total_used} tokens) exceeds "
-                f"budget ({self._tracker.prompt_budget} tokens)"
-            )
-
-        return final_prompt, llm_input_values
-
-    def _create_offload_manager(self) -> Optional[OffloadManager]:
-        """Create an OffloadManager if tool calling is enabled, else None."""
-        if not self._tool_calling_enabled:
-            return None
-        return OffloadManager(
-            storage_path=config.ols_config.offload_storage_path,
-        )
-
-    async def generate_response(  # noqa: C901  # pylint: disable=too-many-branches,too-many-statements
+    async def generate_response(  # pylint: disable=too-many-branches,too-many-statements
         self,
         query: str,
         rag_retriever: Optional[BaseRetriever] = None,
@@ -403,91 +275,25 @@ class DocsSummarizer(QueryHelper):
         Yields:
             StreamedChunk objects representing parts of the response
         """
-        if self._tool_result_classifier is not None:
-            self._tool_result_classifier.set_quota_context(
-                config.quota_limiters,
-                user_id or "",
-            )
-
         rag_chunks = await self._prepare_prompt_context(query, rag_retriever)
-
-        skill_content: Optional[str] = None
-        has_support_files = False
-        skill = None
-        skills_rag = config.skills_rag
-        if skills_rag is not None:
-            skill, confidence = skills_rag.retrieve_skill(query)
-            if skill is not None:
-                loaded = skill.load_skill()
-                if not loaded.ok:
-                    skill = None
-                else:
-                    skill_content = loaded.content
-                    has_support_files = loaded.has_support_files
-                    skill_tokens = self._tracker.count_tokens(skill_content)
-                    shared_tail_budget = self._tracker.prompt_budget_remaining
-                    if skill_tokens > shared_tail_budget * 0.8:
-                        logger.warning(
-                            "Skill '%s' requires %d tokens but only %d available "
-                            "in prompt tail (skill + history); skipping",
-                            skill.name,
-                            skill_tokens,
-                            shared_tail_budget,
-                        )
-                        skill_content = None
-                        has_support_files = False
-                        yield StreamedChunk(
-                            type=StreamChunkType.SKILL_SELECTED,
-                            data={
-                                "name": skill.name,
-                                "confidence": confidence,
-                                "skipped": True,
-                                "reason": "exceeds token budget",
-                            },
-                        )
-                    else:
-                        self._tracker.charge(TokenCategory.SKILL, skill_tokens)
-                        if skill_tokens > shared_tail_budget * 0.5:
-                            logger.warning(
-                                "Skill '%s' uses %d tokens (%.0f%% of prompt tail budget)",
-                                skill.name,
-                                skill_tokens,
-                                skill_tokens / shared_tail_budget * 100,
-                            )
-                        yield StreamedChunk(
-                            type=StreamChunkType.SKILL_SELECTED,
-                            data={
-                                "name": skill.name,
-                                "confidence": confidence,
-                            },
-                        )
 
         history: list[BaseMessage] = []
         truncated = False
         compressed = False
-        available_tokens = self._tracker.history_budget
         history_span = (
             self._audit_ctx.span("request.history")
             if self._audit_ctx
             else nullcontext()
         )
         with history_span as span:
-            async for item in prepare_history(
-                user_id=user_id,
-                conversation_id=conversation_id,
-                skip_user_id_check=skip_user_id_check,
-                available_tokens=available_tokens,
-                provider=self.provider,
-                model=self.model,
-                bare_llm=self.bare_llm,
-                token_handler=self._tracker.token_handler,
-            ):
-                if isinstance(item, StreamedChunk):
-                    if item.type == StreamChunkType.HISTORY_COMPRESSION_END:
-                        compressed = True
-                    yield item
-                else:
-                    history, truncated = item
+            entries = (
+                config.conversation_cache.get(
+                    user_id, conversation_id, skip_user_id_check
+                )
+                if user_id and conversation_id
+                else None
+            )
+            history = CacheEntry.cache_entries_to_history(entries or [])
 
             if self._audit_ctx and span:
                 self._audit_ctx.logger.history_retrieved(
@@ -496,26 +302,7 @@ class DocsSummarizer(QueryHelper):
                     truncated=truncated,
                 )
 
-        for msg in history:
-            if isinstance(msg.content, str):
-                self._tracker.charge(
-                    TokenCategory.HISTORY,
-                    self._tracker.count_tokens(msg.content),
-                )
-
-        final_prompt, llm_input_values = self._build_final_prompt(
-            query=query,
-            history=history,
-            rag_chunks=rag_chunks,
-            skill_content=skill_content,
-            tool_definitions_tokens=0,
-        )
-
-        messages = final_prompt.model_copy()
-        mcp_tools_query = f"{skill_content}\n\n{query}" if skill_content else query
-        all_mcp_tools = await self._resolve_tools_for_request(mcp_tools_query)
-        if skill is not None and skill_content is not None and has_support_files:
-            all_mcp_tools.append(create_skill_support_tool(skill))
+        all_mcp_tools, trusted_names = await self._resolve_tools_for_request(query)
         tool_definitions_text = self._serialized_tool_definitions_text(all_mcp_tools)
         tool_definitions_tokens = (
             self._tracker.count_tokens(tool_definitions_text)
@@ -537,25 +324,81 @@ class DocsSummarizer(QueryHelper):
                 f"budget ({self._tracker.prompt_budget} tokens)"
             )
 
-        offload_manager = self._create_offload_manager()
-        try:
-            async with aclosing(
-                self._llm_agent.execute(
-                    messages=messages,
-                    llm_input_values=llm_input_values,
-                    max_rounds=self._get_max_iterations(),
-                    all_mcp_tools=all_mcp_tools,
-                    rag_chunks=rag_chunks,
-                    truncated=truncated,
-                    tool_definitions_tokens=tool_definitions_tokens,
-                    offload_manager=offload_manager,
+        system_prompt = GeneratePrompt(
+            query=query,
+            rag_context=[chunk.text for chunk in rag_chunks],
+            history=history,
+            system_instruction=self._system_prompt,
+            tool_call=self._tool_calling_enabled,
+            mode=self._mode,
+            cluster_version=self._cluster_version,
+            openshift_docs_tool_guidance=self._openshift_docs_tool_prompt_guidance,
+            byok_active=self._byok_active,
+        ).generate_system_prompt(self.model)
+        scratch_dir = config.executor_scratch_dir
+        with ExitStack() as workspace_stack:
+            workspace = "."
+            if scratch_dir is not None:
+                workspace = workspace_stack.enter_context(
+                    TemporaryDirectory(prefix="query-", dir=scratch_dir)
                 )
-            ) as agent_events:
-                async for response in agent_events:
-                    yield response
-        finally:
-            if offload_manager is not None:
-                offload_manager.cleanup()
+            usage = InvocationUsage(route_model=self.model)
+            options = ProviderQueryOptions(
+                usage=usage,
+                system_prompt=system_prompt,
+                prompt=query,
+                history=tuple(
+                    (human.content, assistant.content)
+                    for human, assistant in zip(history[::2], history[1::2])
+                    if isinstance(human, HumanMessage)
+                    and isinstance(assistant, AIMessage)
+                    and isinstance(human.content, str)
+                    and isinstance(assistant.content, str)
+                ),
+                cwd=workspace,
+                owner_id=user_id,
+                max_turns=self._get_max_iterations(),
+                tools=all_mcp_tools,
+                trusted_mcp_tools=trusted_names,
+                tool_output_inspection_enabled=(
+                    config.ols_config.guardrails.tool_result_inspection.enabled
+                ),
+            )
+            try:
+                async with aclosing(
+                    stream_agent(
+                        executor=config.agent_executors[self._route],
+                        request=options,
+                        rag_chunks=rag_chunks,
+                        truncated=truncated,
+                        streaming=self.streaming,
+                    )
+                ) as events:
+                    async for event in events:
+                        yield event
+            finally:
+                input_tokens, output_tokens = usage.input_tokens, usage.output_tokens
+                if input_tokens or output_tokens:
+                    # Metrics route authentication is bound after config is loaded.
+                    # pylint: disable-next=import-outside-toplevel
+                    from ols.app import metrics
+
+                    metrics.llm_token_sent_total.labels(
+                        provider=self.provider, model=self.model
+                    ).inc(input_tokens)
+                    metrics.llm_token_received_total.labels(
+                        provider=self.provider, model=self.model
+                    ).inc(output_tokens)
+                    if user_id:
+                        consume_tokens(
+                            quota_limiters=config.quota_limiters,
+                            token_usage_history=config.token_usage_history,
+                            user_id=user_id,
+                            input_tokens=input_tokens,
+                            output_tokens=output_tokens,
+                            provider=self.provider,
+                            model=self.model,
+                        )
 
     def _get_max_iterations(self) -> int:
         """Return configured max rounds for tool-calling loop.
@@ -609,7 +452,6 @@ class DocsSummarizer(QueryHelper):
                 match chunk.type:
                     case StreamChunkType.END:
                         response_end = chunk.data
-                        break
                     case StreamChunkType.TOOL_CALL:
                         tool_calls.append(chunk.data)
                     case StreamChunkType.TOOL_RESULT:
@@ -637,6 +479,7 @@ class DocsSummarizer(QueryHelper):
                 token_counter=response_end.get("token_counter", None),
                 tool_calls=tool_calls,
                 tool_results=tool_results,
+                compacted_history=response_end.get("compacted_history"),
             )
 
         return run_async_safely(drain_generate_response())

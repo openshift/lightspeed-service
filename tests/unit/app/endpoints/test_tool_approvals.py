@@ -1,74 +1,82 @@
-"""Unit tests for tool approval decision endpoint handlers."""
+"""Verify OLS decision handlers against Base's pending-response stores."""
 
-from unittest.mock import ANY, patch
+from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
+from lightspeed_agent_core.execution_types import (
+    ContinuationResponse,
+    DeepAgentsFilesystemPolicy,
+)
+from lightspeed_agent_core.executor import AgentExecutor
+from lightspeed_agent_core.interaction.pending_response import (
+    InMemoryPendingResponseStore,
+)
+from lightspeed_agent_core.providers.model_config import ModelParameters
+from lightspeed_agent_core.providers.model_router import ResolvedModelRoute
 
 from ols import config
-from ols.core.approval import ApprovalSetResult
+from ols.app.models.models import ToolApprovalDecisionRequest
 
-# needs to be setup before tool_approvals endpoint is imported
 config.ols_config.authentication_config.module = "k8s"
 
 from ols.app.endpoints import tool_approvals  # noqa: E402
-from ols.app.models.models import ToolApprovalDecisionRequest  # noqa: E402
-
-
-@pytest.fixture
-def mock_auth():
-    """Create a mock auth tuple."""
-    return ("test-user-id", "test-username", False, "test-token")
 
 
 @pytest.mark.asyncio
-async def test_submit_tool_approval_decision_applied(mock_auth):
-    """Return success when approval decision is applied."""
-    request = ToolApprovalDecisionRequest(approval_id="approval-1", approved=True)
-
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.APPLIED,
-    ) as mock_set_decision:
-        response = await tool_approvals.submit_tool_approval_decision(
-            request, auth=mock_auth
+@pytest.mark.parametrize(
+    "decision", [True, False, ContinuationResponse.CONTINUE, ContinuationResponse.STOP]
+)
+async def test_submit_interaction_decision(decision, monkeypatch, tmp_path):
+    """Wrong owners cannot resolve a pending request; the owner can resolve it once."""
+    approval_store = InMemoryPendingResponseStore()
+    continuation_store = InMemoryPendingResponseStore()
+    create_model = Mock(
+        side_effect=AssertionError("Decision handlers must not create a model")
+    )
+    executor = AgentExecutor(
+        mode="chat",
+        filesystem=DeepAgentsFilesystemPolicy(
+            startup_input_dir=tmp_path,
+            artifacts_dir=tmp_path,
+            inherit_shell_env=False,
+            allow_host_tools=False,
+        ),
+        model_route=ResolvedModelRoute(
+            route="test",
+            model="test",
+            create_model=create_model,
+            model_parameters=ModelParameters(model="test"),
+            telemetry_provider="test",
+            structured_output_method="json_schema",
+        ),
+        approval_store=approval_store,
+        continuation_store=continuation_store,
+    )
+    monkeypatch.setattr(config, "agent_executors", {("test", "test"): executor})
+    if isinstance(decision, bool):
+        store = approval_store
+        request = ToolApprovalDecisionRequest(approval_id="pending", approved=decision)
+        handler = tool_approvals.submit_tool_approval_decision
+    else:
+        store = continuation_store
+        request = tool_approvals.ContinuationDecisionRequest(
+            request_id="pending", decision=decision
         )
+        handler = tool_approvals.submit_continuation_decision
+    owner = ("owner", "username", False, "token")
+    with pytest.raises(HTTPException) as unknown:
+        await handler(request, owner)
+    assert unknown.value.status_code == 404
 
-    assert response is None
-    mock_set_decision.assert_called_once_with(
-        "approval-1", "test-user-id", True, store=ANY
-    )
+    store.register(request_id="pending", owner_id="owner")
+    with pytest.raises(HTTPException) as wrong_owner:
+        await handler(request, ("other-user", "username", False, "token"))
+    assert wrong_owner.value.status_code == 404
 
-
-@pytest.mark.asyncio
-async def test_submit_tool_approval_decision_not_found(mock_auth):
-    """Return 404 when approval request is not found."""
-    request = ToolApprovalDecisionRequest(approval_id="missing-approval", approved=True)
-
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.NOT_FOUND,
-    ):
-        with pytest.raises(HTTPException) as exc_info:
-            await tool_approvals.submit_tool_approval_decision(request, auth=mock_auth)
-
-    assert exc_info.value.status_code == 404
-    assert "Approval request not found" in exc_info.value.detail["response"]
-
-
-@pytest.mark.asyncio
-async def test_submit_tool_approval_decision_already_resolved(mock_auth):
-    """Return 409 when approval request was already resolved."""
-    request = ToolApprovalDecisionRequest(
-        approval_id="resolved-approval", approved=False
-    )
-
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.ALREADY_RESOLVED,
-    ):
-        with pytest.raises(HTTPException) as exc_info:
-            await tool_approvals.submit_tool_approval_decision(request, auth=mock_auth)
-
-    assert exc_info.value.status_code == 409
-    assert "Approval request already resolved" in exc_info.value.detail["response"]
+    await handler(request, owner)
+    with pytest.raises(HTTPException) as duplicate:
+        await handler(request, owner)
+    assert duplicate.value.status_code == 409
+    assert await store.wait(request_id="pending", timeout_seconds=1) is decision
+    create_model.assert_not_called()

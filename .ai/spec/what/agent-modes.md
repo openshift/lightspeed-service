@@ -34,7 +34,7 @@ behavior; other specs reference it rather than redefining mode rules.
    by the shared `AGENT_SYSTEM_INSTRUCTION` block (tool-call deduplication
    rules and concise style guide).
 
-6. ASK mode uses a default maximum tool-calling iteration limit of 5
+6. ASK mode uses a default Base graph-step limit of 15
    (`DEFAULT_MAX_ITERATIONS`).
 
 ### TROUBLESHOOTING Mode
@@ -72,13 +72,13 @@ behavior; other specs reference it rather than redefining mode rules.
       `execute_range_query`. Steps must not be skipped, and metric names must
       not be guessed.
 
-11. TROUBLESHOOTING mode uses a default maximum tool-calling iteration limit
-    of 35 (`DEFAULT_MAX_ITERATIONS_TROUBLESHOOTING`).
+11. TROUBLESHOOTING mode uses a default Base graph-step limit
+    of 40 (`DEFAULT_MAX_ITERATIONS_TROUBLESHOOTING`).
 
 ### Iteration Limit Resolution
 
 12. The effective iteration limit for a request is resolved as follows:
-    - Each mode has a built-in default: ASK = 5, TROUBLESHOOTING = 35.
+    - Each mode has a built-in default: ASK = 15, TROUBLESHOOTING = 40.
       These defaults are stored in `MAX_ITERATIONS_BY_MODE`.
     - The administrator may set `ols_config.max_iterations` in the
       configuration file to raise the cap. The effective limit is the greater
@@ -87,40 +87,11 @@ behavior; other specs reference it rather than redefining mode rules.
     - When `ols_config.max_iterations` is not set (None), the mode default
       is used as-is.
 
-13. On the final iteration of the tool-calling loop (when the round index
-    equals the effective max), the system must prevent further tool calls and
-    require a text response. With tools configured, providers use a
-    provider-compatible `tool_choice="none"` setting; Anthropic providers use
-    `{"type": "none"}`. Vertex Gemini instead makes a tool-free synthesis
-    request at the iteration limit, with an explicit instruction not to call
-    tools. This guarantees termination.
+13. OLS passes the effective limit to Base as `max_turns`. Base uses it as a graph-step limit, not a count of model calls or tool rounds. Base owns the tool loop and finalization.
 
 ### Common Behavior
 
-14. Both modes share the same token budget system (`TokenBudgetTracker`).
-    The context window is partitioned across system prompt, RAG context,
-    conversation history, tool definitions, tool outputs, and response
-    tokens. Mode does not change the budget partitioning rules.
-
-15. Both modes use the same RAG retrieval pipeline. Retrieved document
-    chunks are injected into the prompt identically regardless of mode.
-
-16. Both modes use the same conversation history handling: history is loaded
-    from the conversation cache, truncated to fit the available token budget,
-    and optionally compressed (when `ols_config.history_compression_enabled`
-    is true).
-
-17. Both modes use the same skill selection pipeline. A matched skill's
-    prompt content is injected into the system prompt regardless of mode.
-
-18. Both modes use the same streaming response format (`StreamedChunk` with
-    types: text, tool_call, tool_result, skill_selected,
-    history_compression_start, history_compression_end, reasoning, end).
-
-19. Both modes share the same tool token budget ratio
-    (`tool_budget_ratio`), tool round cap fraction
-    (`tool_round_cap_fraction`), and per-round tool execution timeout
-    (`TOOL_CALL_ROUND_TIMEOUT` = 300 seconds).
+Both modes use the same Base execution, history compaction, and [skills](skills.md) behavior. The mode changes the prompt and default turn limit, not the [streaming response format](api.md) or execution backend.
 
 ### System Prompt Selection
 
