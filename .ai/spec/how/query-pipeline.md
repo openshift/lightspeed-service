@@ -2,6 +2,8 @@
 
 The query pipeline is the core request-processing path that transforms a user question into an LLM-generated answer with optional RAG context, conversation history, skill injection, and multi-round tool calling. `DocsSummarizer` orchestrates the pipeline stages (RAG, skill, history, prompt assembly) and delegates the LLM invocation and tool-calling loop to `LLMExecutionAgent`.
 
+> [PLANNED: OLS-4671] Remove `LLMExecutionAgent` and the Classic in-run tool budget. `DocsSummarizer` keeps retrieval, skill matching, prompt assembly and the existing `history_support.py` pipeline and its budget calculation. Stage 7 runs on the shared execution core. The service maps core events to `StreamedChunk`/SSE and supplies the approver and continuation decider. See `what/execution-core.md`.
+
 ## Module Map
 
 ### `ols/app/endpoints/ols.py` -- Non-streaming entry point

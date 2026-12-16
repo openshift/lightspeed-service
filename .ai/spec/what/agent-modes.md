@@ -95,6 +95,9 @@ behavior; other specs reference it rather than redefining mode rules.
     request at the iteration limit, with an explicit instruction not to call
     tools. This guarantees termination.
 
+
+> [PLANNED: OLS-4671] Use the effective limit in rule 12 as a block of LangGraph steps. At the threshold, an unfinished streaming run pauses before its hard ceiling. Continue advances the threshold and resumes the same graph without resetting its steps; Stop uses the sandbox's captured progress for one quota-gated, tools-disabled final answer. `/v1/query` and continuation expiry take the Stop path. Rule 14's in-run tool budget and rule 19's per-round timeout are replaced; the run timeout remains `TOOL_CALL_ROUND_TIMEOUT` × the effective limit. See `what/execution-core.md`.
+
 ### Common Behavior
 
 14. Both modes share the same token budget system (`TokenBudgetTracker`).
@@ -190,4 +193,5 @@ Scenarios are defined under `eval/troubleshooting/scenarios/`. The test module i
 |---|---|
 | OLS-2754 | Propose plan for autonomous investigation in TROUBLESHOOTING mode |
 | OLS-2894 | Autonomous, policy-driven AI agents for OpenShift (TP: OCP 5.0) |
+| OLS-4671 | Turn-limit continuation prompt replaces the automatic final iteration; mode values unchanged, counted as graph steps (see `what/execution-core.md`) |
 | OLS-2898 | Raise `max_iterations` to 50 and validate orchestration loop early-exit behavior |

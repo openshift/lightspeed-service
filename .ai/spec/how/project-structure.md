@@ -2,6 +2,8 @@
 
 OpenShift LightSpeed (OLS) is a FastAPI service organized into four layers: `app/` (HTTP surface), `src/` (business logic), `utils/` (shared infrastructure), and `runners/` (process entry points). Each layer has strict import direction -- `app` depends on `src` and `utils`; `src` depends on `utils`; `runners` orchestrate startup.
 
+> [PLANNED: OLS-4671] At cutover remove the Classic agent loop in `src/query_helpers/llm_execution_agent.py`, the service tool offload in `src/tools/offloaded_content.py` (and startup cleanup), and in-run tool-budget accounting. Keep `src/query_helpers/history_support.py` and the token calculations it relies on. See `what/execution-core.md`.
+
 ## Module Map
 
 ### `ols/app/` -- FastAPI application layer

@@ -53,6 +53,9 @@ post-processing across eight sequential stages.
 
 ### Stage 3: Token Budget Calculation and RAG Retrieval
 
+> [PLANNED: OLS-4671] Remove token-budget truncation of RAG chunks. Keep the calculations needed for existing history preparation, top-k, score cutoff, multi-index merge and URL deduplication. See `what/execution-core.md`.
+
+
 12. The system must compute the prompt budget by subtracting the response
     token reservation and (when tool calling is enabled) the tool token
     reservation from the model's context window size.
@@ -76,6 +79,9 @@ post-processing across eight sequential stages.
     unified per-request budget tracker.
 
 ### Stage 4: History Retrieval and Compression
+
+> [PLANNED: OLS-4671] History preparation and compression stay unchanged; the core receives the prepared history. DeepAgents in-run summarization also uses the existing `history_compression_start`/`history_compression_end` events, without cache write-back. See `what/execution-core.md`.
+
 
 17. If no user ID or conversation ID is provided, the system must skip
     history entirely and use an empty history.
@@ -148,6 +154,9 @@ post-processing across eight sequential stages.
 
 ### Stage 7: LLM Generation with Tool Calling Loop
 
+> [PLANNED: OLS-4671] Rule 29's prompt-budget check is removed (context overflow is normalized from either DeepAgents or the provider as the same "Prompt is too long" error). Stage 7 runs on the shared DeepAgents core: rules 30–34 are replaced by core execution with approval and turn-limit middleware; rule 33's automatic final iteration is replaced by the continuation flow (Continue, or Stop with a tool-disabled final answer); rule 34's per-round timeout becomes a run timeout. See `what/execution-core.md`.
+
+
 30. The system must resolve available tools from configured MCP servers
     for the current request. Tool definitions must be serialized and their
     token count charged against the tool budget.
@@ -205,6 +214,9 @@ post-processing across eight sequential stages.
     token counts (input and output), and the user's remaining quota.
 
 ## Token Budget System
+
+> [PLANNED: OLS-4671] DeepAgents owns in-run context management. The service retains the token budget calculations and settings needed for existing conversation history preparation; the separate assembled-prompt check and in-run tool budget are removed. See `what/execution-core.md`.
+
 
 41. The context window is partitioned into three top-level reserves:
     - **Response reserve**: tokens reserved for the LLM's generated
@@ -299,6 +311,9 @@ post-processing across eight sequential stages.
 
 ## Constraints
 
+> [PLANNED: OLS-4671] Remove the assembled-prompt preflight and in-run tool budget constraints; preserve the parts of the budget used by existing history preparation. See `what/execution-core.md`.
+
+
 1. **Pipeline order is fixed.** The eight stages must execute in the
    defined order. Later stages depend on budget calculations and context
    assembled by earlier stages.
@@ -337,4 +352,5 @@ post-processing across eight sequential stages.
 |---|---|
 | OLS-2825 | Consolidate context window token budget management into a single, well-documented module |
 | OLS-2840 | Refactor DocsSummarizer: extract ToolCallingAgent class to separate prompt orchestration from tool loop execution |
+| OLS-4671 | Run Stage 7 on the shared DeepAgents execution core; delegate context management; add turn-limit continuation (see `what/execution-core.md`) |
 | OLS-2898 | Raise `max_iterations` to 50 and validate orchestration loop early-exit behavior (see also `what/agent-modes.md`) |
