@@ -1,5 +1,6 @@
 """Unit tests for runners."""
 
+import errno
 import ssl as stdlib_ssl
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -62,12 +63,21 @@ def _assert_start_uvicorn(
     fake_server = SimpleNamespace(run=Mock())
 
     with (
+        patch(
+            "ols.runners.uvicorn.socket.has_dualstack_ipv6", return_value=host == "::"
+        ),
         patch("ols.runners.uvicorn.uvicorn.Config") as mocked_config,
         patch("ols.runners.uvicorn.uvicorn.Server") as mocked_server,
+        patch("ols.runners.uvicorn._bind_dual_stack_socket") as mocked_bind,
     ):
         mocked_config.return_value = fake_uvicorn_config
         mocked_server.return_value = fake_server
         start_uvicorn(config)
+
+        if host == "::":
+            mocked_bind.assert_called_once_with(port)
+        else:
+            mocked_bind.assert_not_called()
 
         mocked_config.assert_called_once_with(
             "ols.app.main:app",
@@ -93,7 +103,9 @@ def _assert_start_uvicorn(
             fake_ssl_context.set_ciphersuites.assert_not_called()
 
         mocked_server.assert_called_once_with(fake_uvicorn_config)
-        fake_server.run.assert_called_once_with()
+        fake_server.run.assert_called_once_with(
+            sockets=[mocked_bind.return_value] if host == "::" else None
+        )
 
 
 def test_start_uvicorn(default_config):
@@ -101,12 +113,42 @@ def test_start_uvicorn(default_config):
     default_ciphers = split_ciphers(constants.DEFAULT_SSL_CIPHERS)
     _assert_start_uvicorn(
         default_config,
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8080,
         min_tls_version=None,
         ssl_ciphers=default_ciphers.tls12 or "DEFAULT",
         expected_ciphersuites=default_ciphers.tls13,
     )
+
+
+def test_start_uvicorn_without_dual_stack(default_config):
+    """Use Uvicorn's IPv4 host binding when dual-stack sockets are unavailable."""
+    ciphers = split_ciphers(constants.DEFAULT_SSL_CIPHERS)
+    _assert_start_uvicorn(
+        default_config,
+        host="0.0.0.0",  # noqa: S104
+        port=8080,
+        min_tls_version=None,
+        ssl_ciphers=ciphers.tls12 or "DEFAULT",
+        expected_ciphersuites=ciphers.tls13,
+    )
+
+
+def test_start_uvicorn_does_not_retry_an_occupied_port(default_config):
+    """A port conflict is not an IPv6 capability failure."""
+    with (
+        patch("ols.runners.uvicorn.socket.has_dualstack_ipv6", return_value=True),
+        patch("ols.runners.uvicorn.uvicorn.Config"),
+        patch("ols.runners.uvicorn.uvicorn.Server") as server,
+        patch(
+            "ols.runners.uvicorn._bind_dual_stack_socket",
+            side_effect=OSError(errno.EADDRINUSE, "address in use"),
+        ),
+        pytest.raises(OSError) as exc,
+    ):
+        start_uvicorn(default_config)
+    assert exc.value.errno == errno.EADDRINUSE
+    server.return_value.run.assert_not_called()
 
 
 def test_start_uvicorn_with_tls(default_config):
@@ -115,7 +157,7 @@ def test_start_uvicorn_with_tls(default_config):
     default_ciphers = split_ciphers(constants.DEFAULT_SSL_CIPHERS)
     _assert_start_uvicorn(
         default_config,
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8443,
         min_tls_version=None,
         ssl_ciphers=default_ciphers.tls12 or "DEFAULT",
@@ -143,7 +185,7 @@ def test_start_uvicorn_on_non_default_port(default_config):
     default_ciphers = split_ciphers(constants.DEFAULT_SSL_CIPHERS)
     _assert_start_uvicorn(
         default_config,
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8081,
         min_tls_version=None,
         ssl_ciphers=default_ciphers.tls12 or "DEFAULT",
@@ -170,7 +212,7 @@ def test_start_uvicorn_applies_min_tls_version(
     ciphers = split_ciphers(cipher_str)
     _assert_start_uvicorn(
         default_config,
-        host="0.0.0.0",  # noqa: S104
+        host="::",
         port=8443,
         min_tls_version=min_tls_version,
         ssl_ciphers=ciphers.tls12 or "DEFAULT",

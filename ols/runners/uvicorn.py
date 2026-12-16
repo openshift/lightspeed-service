@@ -1,6 +1,7 @@
 """Uvicorn runner."""
 
 import logging
+import socket
 
 import uvicorn
 
@@ -10,19 +11,30 @@ from ols.utils.config import AppConfig
 logger: logging.Logger = logging.getLogger(__name__)
 
 
+def _bind_dual_stack_socket(port: int) -> socket.socket:
+    """Bind a listening dual-stack IPv6 socket, mirroring uvicorn's bind_socket."""
+    sock = socket.socket(family=socket.AF_INET6)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    sock.bind(("::", port))
+    sock.listen(2048)
+    return sock
+
+
 def start_uvicorn(config: AppConfig) -> None:
     """Start Uvicorn-based REST API service."""
     logger.info("Starting Uvicorn")
 
     # use workers=1 so config loaded can be accessed from other modules
-    host = (
-        "localhost"
-        if config.dev_config.run_on_localhost
-        else "0.0.0.0"  # noqa: S104 # nosec: B104
-    )
-    port = config.dev_config.uvicorn_port_number or (
-        8080 if config.dev_config.disable_tls else 8443
-    )
+    if config.dev_config.run_on_localhost:
+        host = "localhost"
+    elif socket.has_dualstack_ipv6():
+        host = "::"
+    else:
+        host = "0.0.0.0"  # noqa: S104  # nosec B104
+    port = config.dev_config.uvicorn_port_number
+    if port is None:
+        port = 8080 if config.dev_config.disable_tls else 8443
     log_level = config.ols_config.logging_config.uvicorn_log_level
 
     # The tls fields can be None, which means we will pass those values through to Uvicorn.
@@ -62,4 +74,10 @@ def start_uvicorn(config: AppConfig) -> None:
             uvicorn_config.ssl.set_ciphersuites(ciphers.tls13)
 
     server = uvicorn.Server(uvicorn_config)
-    server.run()
+    sockets = None
+    if host == "::":
+        # asyncio sets IPV6_V6ONLY on sockets it creates, so a "::" host via
+        # Server.run's host/port path would listen on IPv6 only. Bind the
+        # dual-stack listener ourselves so IPv4 clients are served too.
+        sockets = [_bind_dual_stack_socket(port)]
+    server.run(sockets=sockets)
