@@ -377,7 +377,7 @@ def warm_up_rhokp_image() -> None:
                     cluster_api.warm_image,
                     node_name,
                     rhokp_image,
-                    timeout=600,
+                    timeout=1200,
                 )
             )
         for pull in pulls:

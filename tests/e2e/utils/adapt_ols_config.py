@@ -124,6 +124,9 @@ def setup_rbac(namespace: str) -> None:
 def setup_route() -> str:
     """Set up route and return OLS URL.
 
+    The route is applied in place, not deleted and re-created, so router
+    replicas that already serve it do not return 503 while they reload.
+
     Returns:
         The HTTPS URL for accessing the OLS service.
     """
