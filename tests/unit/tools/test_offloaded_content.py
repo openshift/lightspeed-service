@@ -1,5 +1,6 @@
 """Unit tests for the offloaded_content module."""
 
+import json
 import os
 import re
 import shutil
@@ -7,13 +8,19 @@ from unittest.mock import patch
 
 import pytest
 
+from ols import config
 from ols.src.tools.offloaded_content import (
+    _OFFLOAD_LINE_WIDTH_CHARS,
     OffloadManager,
     _build_placeholder,
     _read_offloaded,
     _search_offloaded,
     cleanup_offload_storage,
 )
+
+config.ols_config.authentication_config.module = "k8s"
+
+from ols.src.tools.tools import _extract_text_from_tool_output  # noqa: E402
 
 
 @pytest.fixture
@@ -30,11 +37,38 @@ def manager(storage_path):
 
 _SMALL_BUDGET = 100
 _LARGE_BUDGET = 100_000
+_ROUND_TOOL_BUDGET = 3_276
+_SINGLE_LINE_MARKER = "NEEDLEPASSAGETHREE"
 
 
 def _large_text(lines: int = 500) -> str:
     """Generate multi-line text exceeding a small token budget."""
     return "\n".join(f"line {i}: content here" for i in range(1, lines + 1))
+
+
+def _single_line_docs_payload() -> str:
+    """Build the single-line MCP envelope produced by the docs search tool.
+
+    Five passages of about 2,000 tokens each, serialized as one physical line:
+    the payload matches the shape written by real search results, where the
+    transport envelope JSON-encodes the docs JSON and escapes every newline.
+    """
+    docs = []
+    for passage in range(1, 6):
+        words = [f"passage{passage}word{i}" for i in range(500)]
+        if passage == 3:
+            words[301] = _SINGLE_LINE_MARKER
+        docs.append(
+            {
+                "chunk": " ".join(words),
+                "title": f"Document {passage}",
+                "docs_url": f"https://example.invalid/doc-{passage}",
+            }
+        )
+    inner = json.dumps({"response": {"docs": docs}}, ensure_ascii=False)
+    payload = json.dumps([{"type": "text", "text": inner}], ensure_ascii=False)
+    assert "\n" not in payload
+    return payload
 
 
 class TestTryOffload:
@@ -173,6 +207,38 @@ class TestSearchOffloaded:
         assert "line 50:" in result
         assert "1 of 1 total matches" in result
         assert "48:" in result or "49:" in result
+
+    def test_search_finds_text_in_single_line_payload(self, manager):
+        """Search returns passage text from a reflowed single-line tool payload."""
+        payload = _single_line_docs_payload()
+        assert len(payload) > 39_000
+        manager.try_offload(payload, "search", _SMALL_BUDGET)
+        ref_id = next(iter(manager._allowlist.keys()))
+        file_path = manager._allowlist[ref_id]
+
+        result = _search_offloaded(
+            manager, ref_id=ref_id, pattern="passage3word300", context_lines=3
+        )
+        bounded, truncated = _extract_text_from_tool_output(result, _ROUND_TOOL_BUDGET)
+        assert truncated is False
+        assert "passage3word300" in bounded
+        assert _SINGLE_LINE_MARKER in bounded
+        assert "1 of 1 total matches" in bounded
+        assert len(bounded) > 1_000
+        assert len(bounded) < _ROUND_TOOL_BUDGET * 4 * 3 // 4
+
+        section = _read_offloaded(manager, ref_id=ref_id, start_line=2, end_line=2)
+        assert section.startswith("2:")
+        assert len(section) > 500
+
+        with open(file_path, encoding="utf-8") as handle:
+            file_text = handle.read()
+        assert file_text.replace("\n", "") == payload
+        assert _OFFLOAD_LINE_WIDTH_CHARS <= 1_000
+        assert (
+            max(len(line) for line in file_text.splitlines())
+            <= _OFFLOAD_LINE_WIDTH_CHARS
+        )
 
     def test_search_multiple_matches(self, manager):
         """Test search with a pattern matching multiple lines."""
