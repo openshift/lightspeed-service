@@ -17,8 +17,6 @@ EXPECTED_MISSING=(
     # (extras, conditional markers, RHOAI overrides)
     cloudpickle
     httpx2_jsfetch
-    # uv.lock uses OpenTelemetry 1.45; RHOAI resolves 1.44 without this dependency.
-    opentelemetry_exporter_otlp_common
 )
 
 log() { echo "==> $*"; }
