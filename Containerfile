@@ -2,6 +2,8 @@
 ARG BUILDER_BASE_IMAGE=registry.redhat.io/rhel9/python-312@sha256:46f883684d02cef2a7abb0c4124f18308ad920018d76c5c56f130dae02bfed05
 ARG RUNTIME_BASE_IMAGE=registry.redhat.io/rhel9/python-312-minimal@sha256:804b928fd278fa03c2edf0352378eca73c8efcf665c6e0180e074340b9f22a50
 
+FROM --platform=$BUILDPLATFORM registry.redhat.io/rust-builder-image/rust-rhel9:1.99.1@sha256:064c6dba006564ec348e5e2bf77da09992721e3e9c3406d14db4486e35f379cd AS rust-toolchain
+
 FROM --platform=$BUILDPLATFORM ${BUILDER_BASE_IMAGE} AS builder
 ARG BUILDER_DNF_COMMAND=dnf
 ARG APP_ROOT=/app-root
@@ -10,7 +12,7 @@ ARG HERMETIC_BUILD=false
 USER root
 
 RUN ${BUILDER_DNF_COMMAND} install -y --nodocs --setopt=keepcache=0 --setopt=tsflags=nodocs \
-    gcc gcc-c++ cmake cargo
+    gcc gcc-c++ cmake
 
 # UV_PYTHON_DOWNLOADS=0 : Disable Python interpreter downloads and use the system interpreter.
 # UV_COMPILE_BYTECODE=0 : Disable bytecode compilation.
@@ -21,18 +23,23 @@ ENV UV_COMPILE_BYTECODE=0 \
     UV_PYTHON_DOWNLOADS=0 \
     MATURIN_NO_INSTALL_RUST=1
 
+# Build-only toolchain for Rust-backed Python wheels.
+COPY --from=rust-toolchain /usr/local/share/rust/ /usr/local/share/rust/
+ENV PATH="/usr/local/share/rust/bin:${PATH}"
+RUN rustc --version && cargo --version
+
 WORKDIR /app-root
 
 # Step 1: Copy only dependency metadata (not source code).
 # LICENSE and README.md are needed by hatchling for metadata resolution.
-COPY pyproject.toml uv.lock .konflux/requirements.hashes.wheel.txt .konflux/requirements.hashes.source.txt .konflux/requirements.hashes.wheel.pypi.txt .konflux/requirements.hermetic.txt .konflux/rank_bm25_version.py LICENSE README.md ./
+COPY pyproject.toml uv.lock .konflux/requirements.hashes.wheel.txt .konflux/requirements.hashes.source.txt .konflux/requirements.hermetic.txt .konflux/rank_bm25_version.py LICENSE README.md ./
 
 # Step 2: Install dependencies only (cached unless pyproject.toml/uv.lock change).
 # In hermetic builds PIP_FIND_LINKS and PIP_NO_INDEX are injected by Konflux.
 RUN if [ "${HERMETIC_BUILD}" = "true" ]; then \
     pip install --no-cache-dir --no-index --find-links ${PIP_FIND_LINKS} uv && \
     uv venv && \
-    for f in requirements.hashes.wheel.txt requirements.hashes.source.txt requirements.hashes.wheel.pypi.txt; do \
+    for f in requirements.hashes.wheel.txt requirements.hashes.source.txt; do \
         sed -i '/^--index-url /d' "$f"; \
     done && \
     for sdist in ${PIP_FIND_LINKS}/rank_bm25-*.tar.gz; do \
@@ -46,7 +53,7 @@ RUN if [ "${HERMETIC_BUILD}" = "true" ]; then \
         fi; \
     done && \
     sed -i '/^rank-bm25/,/^[^ ]/{ /^rank-bm25/d; /^    --hash/d; }' requirements.hashes.source.txt && \
-    uv pip install --python .venv/bin/python --no-cache --no-index --find-links ${PIP_FIND_LINKS} --no-deps -r requirements.hashes.wheel.txt -r requirements.hashes.source.txt -r requirements.hashes.wheel.pypi.txt rank-bm25 ;\
+    uv pip install --python .venv/bin/python --no-cache --no-index --find-links ${PIP_FIND_LINKS} --no-deps -r requirements.hashes.wheel.txt -r requirements.hashes.source.txt rank-bm25 ;\
     else \
     pip install "uv>=0.8.15" && \
     uv sync --locked --no-dev --no-cache --no-install-project ;\
@@ -55,6 +62,7 @@ RUN if [ "${HERMETIC_BUILD}" = "true" ]; then \
 # Step 3: Copy source code (only this layer rebuilds on code changes).
 COPY runner.py ./
 COPY ols ./ols
+COPY skills ./skills
 
 # Step 4: Install the project package itself (non-hermetic only).
 RUN if [ "${HERMETIC_BUILD}" != "true" ]; then \
@@ -113,6 +121,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY --from=builder /app-root/.venv .venv
 COPY --from=builder /app-root/.tiktoken_cache .tiktoken_cache
 COPY ols ./ols
+COPY skills ./skills
 COPY runner.py /app-root/runner.py
 COPY --chmod=775 --from=builder /app-root/embeddings_model ./embeddings_model
 

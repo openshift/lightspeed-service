@@ -1,9 +1,13 @@
 """Metrics and metric collectors."""
 
-from ols.core.metrics import (
-    gen_ai_client_operation_duration_seconds,
-    gen_ai_client_token_usage,
-    gen_ai_execute_tool_duration_seconds,
+from lightspeed_agent_core.telemetry.metrics import (
+    operation_duration as gen_ai_client_operation_duration_seconds,
+)
+from lightspeed_agent_core.telemetry.metrics import (
+    token_usage as gen_ai_client_token_usage,
+)
+from lightspeed_agent_core.telemetry.metrics import (
+    tool_duration as gen_ai_execute_tool_duration_seconds,
 )
 
 from .metrics import (
@@ -16,11 +20,8 @@ from .metrics import (
     rest_api_calls_total,
     setup_model_metrics,
 )
-from .token_counter import GenericTokenCounter, TokenMetricUpdater
 
 __all__ = [
-    "GenericTokenCounter",
-    "TokenMetricUpdater",
     "gen_ai_client_operation_duration_seconds",
     "gen_ai_client_token_usage",
     "gen_ai_execute_tool_duration_seconds",

@@ -75,8 +75,9 @@ DEFAULT_CONTEXT_WINDOW_SIZE = 128000
 # It should be in reasonable proportion to context window limit; otherwise unnecessary
 # truncation will happen. If not set, default value will be used.
 DEFAULT_MAX_TOKENS_FOR_RESPONSE = 4096
-DEFAULT_MAX_ITERATIONS = 5
-DEFAULT_MAX_ITERATIONS_TROUBLESHOOTING = 35
+# Base uses this as a graph-step limit. A tool-free query can take six steps.
+DEFAULT_MAX_ITERATIONS = 15
+DEFAULT_MAX_ITERATIONS_TROUBLESHOOTING = 40
 
 MAX_ITERATIONS_BY_MODE: dict["QueryMode", int] = {
     QueryMode.ASK: DEFAULT_MAX_ITERATIONS,
@@ -272,13 +273,6 @@ MCP_HTTP_TRANSPORT_DEFAULT_TIMEOUT = 5  # in seconds
 # Maximum HTTP request body size (2 MB) — DoS protection per OLS-2795 / SD Elements T536
 MAX_REQUEST_BODY_SIZE = 2 * 1024 * 1024
 
-# Offloading defaults
-DEFAULT_OFFLOAD_STORAGE_PATH = "/tmp/ols-offloaded"  # noqa: S108
-OFFLOAD_MAX_SEARCH_MATCHES = 50
-OFFLOAD_MAX_READ_LINES = 500
-OFFLOAD_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024  # 50 MB
-OFFLOAD_REGEX_TIMEOUT_SECONDS = 5
-
 # MCP authorization header placeholders
 MCP_KUBERNETES_PLACEHOLDER = "kubernetes"
 MCP_CLIENT_PLACEHOLDER = "client"
@@ -286,3 +280,9 @@ MCP_CLIENT_PLACEHOLDER = "client"
 # timeout value for a single llm with tools round
 # Keeping it really high at this moment (until this is configurable)
 TOOL_CALL_ROUND_TIMEOUT = 300
+
+
+TOOL_RESULT_SAFETY_FAILURE_MESSAGE = (
+    "Lightspeed stopped the operation because a tool result failed "
+    "the safety inspection."
+)

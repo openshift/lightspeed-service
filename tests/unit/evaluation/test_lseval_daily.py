@@ -13,19 +13,19 @@ ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "tests" / "scripts"
 
 
+# TODO(OLS-5148, OLS-5147): Restore Bedrock and Watsonx to the active matrix.
 def test_short_suite_matrix_is_shared_and_failure_is_reported(tmp_path):
-    """Daily runs all six providers and reports any suite failure."""
+    """Daily runs all active providers and reports any suite failure."""
     calls = tmp_path / "calls"
     script = f"""
     source '{SCRIPTS / "lseval-short-common.sh"}'
-    run_suite() {{ printf '%s|%s|%s\\n' "$1" "$3" "$5" >> '{calls}'; [[ "$3" != watsonx ]]; }}
+    run_suite() {{ printf '%s|%s|%s\\n' "$1" "$3" "$5" >> '{calls}'; [[ "$3" != azure_openai ]]; }}
     cleanup_ols_operator() {{ :; }}
     run_short_lseval_suites daily
     """
     env = {
         **os.environ,
         "OPENAI_PROVIDER_KEY_PATH": "openai",
-        "WATSONX_PROVIDER_KEY_PATH": "watsonx",
         "AZUREOPENAI_PROVIDER_KEY_PATH": "azure",
         "VERTEX_PROVIDER_KEY_PATH": "vertex",
         "OLS_IMAGE": "image",
@@ -36,16 +36,14 @@ def test_short_suite_matrix_is_shared_and_failure_is_reported(tmp_path):
     assert result.returncode != 0
     assert calls.read_text().splitlines() == [
         "lseval_daily_openai|openai|gpt-6-luna",
-        "lseval_daily_watsonx|watsonx|ibm/granite-4-h-small",
         "lseval_daily_azure_openai|azure_openai|gpt-6-luna",
         "lseval_daily_vertex_gemini|vertex_gemini|gemini-3.1-flash-lite",
         "lseval_daily_vertex_claude|vertex_claude|claude-opus-4-6",
-        "lseval_daily_bedrock_openai|bedrock_openai|openai.gpt-6-luna",
     ]
 
 
 def test_presubmit_uses_same_matrix(tmp_path):
-    """Presubmit keeps the same six provider/model pairs."""
+    """Presubmit keeps the same active provider/model pairs."""
     calls = tmp_path / "calls"
     script = f"""
     source '{SCRIPTS / "lseval-short-common.sh"}'
@@ -56,7 +54,6 @@ def test_presubmit_uses_same_matrix(tmp_path):
     env = {
         **os.environ,
         "OPENAI_PROVIDER_KEY_PATH": "openai",
-        "WATSONX_PROVIDER_KEY_PATH": "watsonx",
         "AZUREOPENAI_PROVIDER_KEY_PATH": "azure",
         "VERTEX_PROVIDER_KEY_PATH": "vertex",
         "OLS_IMAGE": "image",
@@ -66,11 +63,9 @@ def test_presubmit_uses_same_matrix(tmp_path):
         f"lseval_presubmit_{provider}"
         for provider in (
             "openai",
-            "watsonx",
             "azure_openai",
             "vertex_gemini",
             "vertex_claude",
-            "bedrock_openai",
         )
     ]
 

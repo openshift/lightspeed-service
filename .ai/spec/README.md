@@ -19,11 +19,11 @@ These specs define the requirements, behaviors, and architecture for the OLS lig
 | [agent-modes.md](what/agent-modes.md) | ASK vs TROUBLESHOOTING: iteration limits, system prompts, behavioral differences |
 | [conversation-history.md](what/conversation-history.md) | Storage backends, CRUD operations, compression, user isolation, concurrency |
 | [llm-providers.md](what/llm-providers.md) | Provider contract, 10 provider types with deviations, parameter system, reasoning models |
-| [rag.md](what/rag.md) | OpenShift documentation via RHOKP MCP; BYOK retrieval via FAISS; hybrid RAG for tool/skill filtering |
+| [rag.md](what/rag.md) | OpenShift documentation via RHOKP MCP; BYOK retrieval via FAISS; hybrid RAG for tool filtering |
 | [auth.md](what/auth.md) | Three auth modules (k8s, noop, noop-with-token), permission scopes, user identity |
 | [tools.md](what/tools.md) | MCP tool integration: gathering, execution, token budget, filtering, approval workflow |
 | [tool-output-redaction.md](what/tool-output-redaction.md) | Default-on chat tool-result redaction, sanitized SSE/audit and replacement metadata; MCP Apps explicitly out of scope |
-| [skills.md](what/skills.md) | Skill discovery, selection via hybrid RAG, file concatenation, prompt injection |
+| [skills.md](what/skills.md) | Native Base skill discovery and on-demand reads without host tools |
 | [quota.md](what/quota.md) | Token usage limits per user and cluster, scheduler, usage history |
 | [config.md](what/config.md) | Configuration system: loading, validation, dynamic reload, all config sections |
 | [security.md](what/security.md) | TLS, FIPS, PII redaction, credential handling, tool approval security, MCP credentials |
@@ -37,9 +37,9 @@ These specs define the requirements, behaviors, and architecture for the OLS lig
 | Spec | Description |
 |------|-------------|
 | [project-structure.md](how/project-structure.md) | Directory layout, module responsibilities, startup sequence, layer integration |
-| [query-pipeline.md](how/query-pipeline.md) | DocsSummarizer + LLMExecutionAgent orchestration, stage-by-stage data flow, token budget algorithm, streaming interleaving |
-| [llm-providers.md](how/llm-providers.md) | Provider registry, decorator discovery, class hierarchy, parameter mapping, HTTP client setup |
-| [tools.md](how/tools.md) | MCP client lifecycle, tool gathering pipeline, approval state machine, retry/backoff, parallel execution |
+| [query-pipeline.md](how/query-pipeline.md) | Startup executors, request preparation, Base execution, SSE adaptation, history and quota |
+| [llm-providers.md](how/llm-providers.md) | OLS provider/model routing to Base and readiness |
+| [tools.md](how/tools.md) | OLS MCP admission, Base execution and safety, approval and continuation |
 | [config.md](how/config.md) | AppConfig singleton, Pydantic class hierarchy, two-phase validation, dynamic reload mechanism |
 | [cache.md](how/cache.md) | Abstract cache interface, PostgreSQL schema, advisory locks, JSON serialization, in-memory LRU |
 | [auth.md](how/auth.md) | Strategy pattern, K8sClientSingleton, TokenReview/SubjectAccessReview, noop variants, endpoint wiring |

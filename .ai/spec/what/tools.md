@@ -122,7 +122,7 @@ solely on general knowledge.
 
 18g. The service MUST NOT store the failed conversation turn or rejected result. A passing result can enter approved conversation history and transcript storage.
 
-18h. The service MUST inspect every model-visible offload reference, preview, search result, and read result. Every service path for offloaded content MUST use inspection before model exposure.
+18h. The OLS Base execution path does not enable disk offloading or its search/read tools.
 
 ### Tool-Output Content Boundary (SAFE-02)
 

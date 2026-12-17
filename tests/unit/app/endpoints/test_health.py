@@ -1,11 +1,20 @@
 """Unit tests for health endpoints handlers."""
 
-import time
-from unittest.mock import Mock, patch
+import concurrent.futures
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from fastapi import HTTPException
-from langchain_core.messages.ai import AIMessage
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
+from lightspeed_agent_core.execution_types import (
+    DeepAgentsFilesystemPolicy,
+    ResultEvent,
+)
+from lightspeed_agent_core.executor import AgentExecutor
+from lightspeed_agent_core.providers.model_config import ModelParameters
+from lightspeed_agent_core.providers.model_router import ResolvedModelRoute
 
 from ols import config
 from ols.app.endpoints.health import (
@@ -28,140 +37,99 @@ def mock_cache():
     return c
 
 
-class MockedLLM:
-    """Mocked LLM object that returns the same value on every invoke call."""
+@pytest.fixture
+def readiness_executor(monkeypatch):
+    """Install a scripted startup executor and reset the readiness cache."""
+    from ols.app.endpoints import health
 
-    def __init__(self, invoke_return):
-        """Initialize the object with the return value for `invoke` method."""
-        self.invoke_return = invoke_return
+    batch_query = AsyncMock(return_value=ResultEvent(text="message"))
+    monkeypatch.setattr(config.ols_config, "default_provider", "test-provider")
+    monkeypatch.setattr(config.ols_config, "default_model", "test-model")
+    monkeypatch.setattr(
+        config,
+        "agent_executors",
+        {("test-provider", "test-model"): Mock(batch_query=batch_query)},
+    )
+    monkeypatch.setattr(health, "llm_is_ready_persistent_state", False)
+    monkeypatch.setattr(health, "llm_is_ready_timestamp", 0)
+    return batch_query
 
-    def invoke(self, *args, **kwargs):
-        """Return the value set in the constructor."""
-        return self.invoke_return
+
+def test_readiness_probe_uses_default_executor(readiness_executor):
+    """A successful provider response makes the service ready."""
+    with patch("ols.config._conversation_cache", new=mock_cache()):
+        assert readiness_probe_get_method() == ReadinessResponse(
+            ready=True, reason="service is ready"
+        )
+    assert readiness_executor.await_count == 1
+    assert readiness_executor.await_args.kwargs["request"].prompt == "Hello there!"
 
 
-def test_readiness_probe_llm_check__str_msg():
-    """Test succesfull scenario - LLM responds as str."""
-    with (
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.return_value = MockedLLM(invoke_return="message")
+@pytest.mark.usefixtures("readiness_executor")
+def test_readiness_probe_completes_real_base_graph(monkeypatch, tmp_path):
+    """A single model call still needs more than one graph step."""
+
+    class ScriptedModel(FakeMessagesListChatModel):
+        """Support Base's tool binding without calling a provider."""
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    model = ScriptedModel(
+        responses=[
+            AIMessage(content="Hello!"),
+            AIMessage(content="Unexpected second call"),
+        ]
+    )
+    executor = AgentExecutor(
+        mode="chat",
+        model_route=ResolvedModelRoute(
+            route="openai",
+            model="test-model",
+            create_model=lambda _parameters, _reasoning: model,
+            model_parameters=ModelParameters(model="test-model"),
+            telemetry_provider="openai",
+            structured_output_method="function_calling",
+        ),
+        filesystem=DeepAgentsFilesystemPolicy(
+            startup_input_dir=tmp_path,
+            artifacts_dir=tmp_path,
+            inherit_shell_env=False,
+            allow_host_tools=False,
+            skills_dir=Path(__file__).resolve().parents[4] / "skills",
+        ),
+    )
+    monkeypatch.setattr(
+        config, "agent_executors", {("test-provider", "test-model"): executor}
+    )
+
+    assert llm_is_ready()
+    assert model.i == 1
+
+
+@pytest.mark.parametrize(
+    "failure", [ValueError("invalid credentials"), concurrent.futures.TimeoutError()]
+)
+def test_readiness_probe_provider_failure(readiness_executor, failure):
+    """Provider error and deadline expiry both mark the service unready."""
+    readiness_executor.side_effect = failure
+    assert not llm_is_ready()
+
+
+def test_readiness_probe_rejects_unexpected_result(readiness_executor):
+    """An unexpected executor result cannot make readiness green."""
+    readiness_executor.return_value = {"not": "a result"}
+    assert not llm_is_ready()
+
+
+@pytest.mark.parametrize("ttl, expected_calls", [(-1, 1), (10, 1), (1, 2)])
+def test_readiness_probe_cache(readiness_executor, monkeypatch, ttl, expected_calls):
+    """Reuse a successful result until the configured cache lifetime expires."""
+    monkeypatch.setattr(config.ols_config, "expire_llm_is_ready_persistent_state", ttl)
+    with patch("ols.app.endpoints.health.time.time", side_effect=[100, 102]):
         assert llm_is_ready()
-
-
-def test_readiness_probe_llm_check__ai_msg():
-    """Test succesfull scenario - LLM responds as AIMessage."""
-    with (
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.return_value = MockedLLM(invoke_return=AIMessage("message"))
         assert llm_is_ready()
-
-
-def test_readiness_probe_llm_check__llm_unexpected_response():
-    """Test fail scenario - llm responds in unexpected format."""
-    with (
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.return_value = MockedLLM(invoke_return={"nobody": "knows"})
-        assert not llm_is_ready()
-
-
-def test_readiness_probe_llm_check__state_cache():
-    """Test succesfull scenario - LLM check is done only once."""
-    with (
-        patch("ols.config._conversation_cache", create=True, new=mock_cache()),
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.return_value = MockedLLM(invoke_return="message")
-        assert llm_is_ready()
-        assert mocked_load_llm.call_count == 1
-
-        response = readiness_probe_get_method()
-        assert response == ReadinessResponse(ready=True, reason="service is ready")
-
-        # try again and check if the llm function was invoked again - it shoudn't
-        llm_is_ready()
-        assert mocked_load_llm.call_count == 1
-
-
-def test_readiness_probe_llm_check__state_cache_not_expired():
-    """Test the scenario with cache not expired - LLM check is done only once."""
-    with (
-        patch("ols.config._conversation_cache", create=True, new=mock_cache()),
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        try:
-            # Set cache expiration time to 1 sec.
-            config.ols_config.expire_llm_is_ready_persistent_state = 1
-            mocked_load_llm.return_value = MockedLLM(invoke_return="message")
-            assert llm_is_ready()
-            assert mocked_load_llm.call_count == 1
-
-            response = readiness_probe_get_method()
-            assert response == ReadinessResponse(ready=True, reason="service is ready")
-
-            # try again and check if the llm function was invoked again - it shouldn't
-            llm_is_ready()
-            assert mocked_load_llm.call_count == 1
-        finally:
-            # Reset the expire_llm_is_ready_persistent_state option.
-            config.ols_config.expire_llm_is_ready_persistent_state = -1
-
-
-def test_readiness_probe_llm_check__state_cache_expired():
-    """Test the scenario with cache expired - LLM check is done twice."""
-    with (
-        patch("ols.config._conversation_cache", create=True, new=mock_cache()),
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        try:
-            # Set cache expiration time to 1 sec.
-            config.ols_config.expire_llm_is_ready_persistent_state = 1
-            mocked_load_llm.return_value = MockedLLM(invoke_return="message")
-            assert llm_is_ready()
-            assert mocked_load_llm.call_count == 1
-
-            response = readiness_probe_get_method()
-            assert response == ReadinessResponse(ready=True, reason="service is ready")
-            # Wait for 1.5 secs and let the cache get expired.
-            time.sleep(1.5)
-
-            # try again and check if the llm function was invoked again - it should.
-            llm_is_ready()
-            assert mocked_load_llm.call_count == 2
-        finally:
-            # Reset the expire_llm_is_ready_persistent_state option.
-            config.ols_config.expire_llm_is_ready_persistent_state = -1
-
-
-def test_readiness_probe_llm_check__llm_raise():
-    """Test fail scenario - llm raises an exception (eg. invalid credentials)."""
-    with (
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.side_effect = Exception
-        assert not llm_is_ready()
-
-
-def test_readiness_probe_get_method_service_is_ready():
-    """Test the readiness_probe function when the service is ready."""
-    with (
-        patch("ols.config._conversation_cache", create=True, new=mock_cache()),
-        patch("ols.app.endpoints.health.llm_is_ready_persistent_state", new=False),
-        patch("ols.app.endpoints.health.load_llm") as mocked_load_llm,
-    ):
-        mocked_load_llm.return_value = MockedLLM(invoke_return="message")
-
-        response = readiness_probe_get_method()
-        assert response == ReadinessResponse(ready=True, reason="service is ready")
+    assert readiness_executor.await_count == expected_calls
 
 
 def test_readiness_probe_get_method_index_is_ready():

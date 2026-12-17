@@ -1,14 +1,10 @@
 """Base class for query helpers."""
 
 import logging
-from collections.abc import Callable
 from typing import Optional
-
-from langchain_core.language_models.llms import LLM
 
 from ols import config
 from ols.constants import QueryMode
-from ols.src.llms.llm_loader import load_llm
 from ols.src.prompts.prompts import (
     QUERY_SYSTEM_INSTRUCTION,
     TROUBLESHOOTING_SYSTEM_INSTRUCTION,
@@ -30,7 +26,6 @@ class QueryHelper:
         provider: Optional[str] = None,
         model: Optional[str] = None,
         generic_llm_params: Optional[dict] = None,
-        llm_loader: Optional[Callable[[str, str, dict], LLM]] = None,
         system_prompt: Optional[str] = None,
         mode: QueryMode = QueryMode.ASK,
     ) -> None:
@@ -41,7 +36,6 @@ class QueryHelper:
         self.provider = provider or config.ols_config.default_provider
         self.model = model or config.ols_config.default_model
         self.generic_llm_params = generic_llm_params or {}
-        self.llm_loader = llm_loader or load_llm
 
         self._mode = mode
 

@@ -1,5 +1,7 @@
 """Check that inspection leak failures disclose only the matching source name."""
 
+import json
+
 import pytest
 
 from tests.e2e.utils import inspection_assertions
@@ -52,6 +54,44 @@ def test_inspection_leak_report_names_source_without_content() -> None:
 def test_inspection_leak_report_accepts_clean_sources() -> None:
     """The leak check accepts responses and logs without rejected output."""
     assert_rejected_result_absent({"response_text": False, "service_logs": False})
+
+
+@pytest.mark.parametrize(
+    ("location", "leaks"),
+    [
+        ("tool_result", False),
+        ("tool_arguments", True),
+        ("non_tool_span", True),
+        ("audit_and_ordinary_log", True),
+        ("malformed_audit_record", True),
+    ],
+)
+def test_service_log_leak_check_exempts_only_audit_tool_result(location, leaks) -> None:
+    """Audit evidence is allowed only in the result field of a tool span."""
+    marker = "synthetic rejected result"
+    span = {
+        "name": "execute_tool lookup",
+        "attributes": [
+            {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+            {"key": "gen_ai.tool.call.result", "value": {"stringValue": marker}},
+        ],
+    }
+    if location == "tool_arguments":
+        span["attributes"].append(
+            {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": marker}}
+        )
+    if location == "non_tool_span":
+        span["name"] = "chat model"
+    logs = json.dumps({"resourceSpans": [{"scopeSpans": [{"spans": [span]}]}]})
+    if location == "audit_and_ordinary_log":
+        logs += f"\nINFO tool output: {marker}"
+    if location == "malformed_audit_record":
+        logs = json.dumps({"resourceSpans": marker})
+
+    assert (
+        inspection_assertions.service_logs_contain_rejected_result(logs, marker)
+        is leaks
+    )
 
 
 def test_classifier_failure_report_extracts_only_safe_metadata() -> None:

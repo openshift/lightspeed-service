@@ -1,4 +1,5 @@
-setuptools<82
+# Building the pinned DeepAgents sdist requires setuptools>=83.
+setuptools>=83
 torch==2.11.0
 
 # CVE-2026-102273: RHOAI 3.5 ships vulnerable 2.13.0

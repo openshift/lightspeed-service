@@ -24,23 +24,39 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from lightspeed_agent_core.execution_types import ResultEvent, StreamTextEvent
 
 from ols import config
-from tests.mock_classes.mock_langchain_interface import mock_langchain_interface
-from tests.mock_classes.mock_llm_loader import mock_llm_loader
 
 # Patch path for MultiServerMCPClient - it's imported in ols.utils.mcp_utils
 MCP_CLIENT_PATCH_PATH = "ols.utils.mcp_utils.MultiServerMCPClient"
 
 
 @pytest.fixture(scope="function")
-def _setup() -> None:
+def _setup(monkeypatch) -> None:
     """Set up the test client for MCP integration tests."""
     config.reload_from_yaml_file("tests/config/config_for_mcp_integration_tests.yaml")
 
     from ols.app.main import app  # pylint: disable=import-outside-toplevel
 
-    pytest.client = TestClient(app)  # type: ignore[attr-defined]
+    pytest.client = TestClient(app)
+
+    async def batch_query(*, request, on_event=None):
+        return ResultEvent(text="answer")
+
+    async def streaming_query(*, request):
+        yield StreamTextEvent(text="answer")
+        yield ResultEvent(text="answer")
+
+    route = (config.ols_config.default_provider, config.ols_config.default_model)
+    monkeypatch.setattr(
+        config,
+        "agent_executors",
+        {route: MagicMock(batch_query=batch_query, streaming_query=streaming_query)},
+    )
+
+
+# type: ignore[attr-defined]
 
 
 def test_mcp_discovery_endpoint(_setup: None) -> None:
@@ -58,16 +74,13 @@ def test_mcp_discovery_endpoint(_setup: None) -> None:
 
 def test_query_without_client_headers(_setup: None) -> None:
     """Test query without client headers - mock-client-auth should be skipped."""
-    ml = mock_langchain_interface(None)
-
     # Mock the MCP client to avoid actual network connections
 
     mock_mcp_client_instance = MagicMock()
-    mock_mcp_client_instance.list_tools = AsyncMock(return_value=[])
+    mock_mcp_client_instance.get_tools = AsyncMock(return_value=[])
     mock_mcp_client_instance.close = AsyncMock()
 
     with (
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml)),
         patch(
             MCP_CLIENT_PATCH_PATH,
             return_value=mock_mcp_client_instance,
@@ -96,16 +109,13 @@ def test_query_without_client_headers(_setup: None) -> None:
 
 def test_query_with_client_headers(_setup: None) -> None:
     """Test query with client headers - both servers should be contacted."""
-    ml = mock_langchain_interface(None)
-
     # Mock the MCP client
 
     mock_mcp_client_instance = MagicMock()
-    mock_mcp_client_instance.list_tools = AsyncMock(return_value=[])
+    mock_mcp_client_instance.get_tools = AsyncMock(return_value=[])
     mock_mcp_client_instance.close = AsyncMock()
 
     with (
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml)),
         patch(
             MCP_CLIENT_PATCH_PATH,
             return_value=mock_mcp_client_instance,
@@ -147,16 +157,13 @@ def test_query_with_client_headers(_setup: None) -> None:
 
 def test_streaming_query_without_client_headers(_setup: None) -> None:
     """Test streaming query without client headers."""
-    ml = mock_langchain_interface(None)
-
     # Mock the MCP client
 
     mock_mcp_client_instance = MagicMock()
-    mock_mcp_client_instance.list_tools = AsyncMock(return_value=[])
+    mock_mcp_client_instance.get_tools = AsyncMock(return_value=[])
     mock_mcp_client_instance.close = AsyncMock()
 
     with (
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml)),
         patch(
             MCP_CLIENT_PATCH_PATH,
             return_value=mock_mcp_client_instance,
@@ -182,16 +189,13 @@ def test_streaming_query_without_client_headers(_setup: None) -> None:
 
 def test_streaming_query_with_client_headers(_setup: None) -> None:
     """Test streaming query with client headers."""
-    ml = mock_langchain_interface(None)
-
     # Mock the MCP client
 
     mock_mcp_client_instance = MagicMock()
-    mock_mcp_client_instance.list_tools = AsyncMock(return_value=[])
+    mock_mcp_client_instance.get_tools = AsyncMock(return_value=[])
     mock_mcp_client_instance.close = AsyncMock()
 
     with (
-        patch("ols.src.query_helpers.query_helper.load_llm", new=mock_llm_loader(ml)),
         patch(
             MCP_CLIENT_PATCH_PATH,
             return_value=mock_mcp_client_instance,

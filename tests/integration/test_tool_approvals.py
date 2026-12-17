@@ -1,73 +1,105 @@
-"""Integration tests for tool approval decision endpoint."""
+"""Exercise OLS HTTP decision routes with Base's real pending stores."""
 
-# we add new attributes into pytest instance, which is not recognized
-# properly by linters
-# pyright: reportAttributeAccessIssue=false
-
-from unittest.mock import patch
+from functools import partial
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from lightspeed_agent_core.execution_types import ContinuationResponse
+from lightspeed_agent_core.executor import AgentExecutor
 
 from ols import config
 from ols.constants import DEFAULT_USER_UID
-from ols.core.approval import ApprovalSetResult
+from ols.src.llms import agent_executors
 
 
-@pytest.fixture(scope="function")
-def _setup() -> None:
-    """Set up TestClient with integration configuration."""
-    config.reload_from_yaml_file("tests/config/config_for_integration_tests.yaml")
-
-    # app.main must be imported after config is loaded
+@pytest.fixture
+def client_and_stores(monkeypatch, tmp_path):
+    """Start OLS normally and retain the stores passed to its real executors."""
+    source = Path("tests/config/config_for_integration_tests.yaml")
+    scratch = tmp_path / "ols-scratch"
+    scratch.mkdir()
+    config_file = tmp_path / "ols.yaml"
+    config_file.write_text(
+        source.read_text(encoding="utf-8").replace(
+            "\nols_config:\n", f"\nols_config:\n  executor_scratch_dir: {scratch}\n", 1
+        ),
+        encoding="utf-8",
+    )
+    config.reload_from_yaml_file(str(config_file))
+    # This HTTP test only needs the default route; the shared fixture also
+    # contains legacy providers used by configuration tests.
+    name = config.ols_config.default_provider
+    monkeypatch.setattr(
+        config.llm_config, "providers", {name: config.llm_config.providers[name]}
+    )
     from ols.app.main import app  # pylint: disable=import-outside-toplevel
 
-    pytest.client = TestClient(app)
+    constructor = Mock(wraps=AgentExecutor)
+    monkeypatch.setattr(agent_executors, "AgentExecutor", constructor)
+    with TestClient(app) as client:
+        stores = constructor.call_args_list[0].kwargs
+        assert stores["filesystem"].artifacts_dir == scratch.resolve()
+        skills_dir = stores["filesystem"].skills_dir
+        assert (skills_dir / "node-not-ready" / "SKILL.md").is_file()
+        assert not stores["filesystem"].allow_host_tools
+        assert not list(scratch.iterdir())
+        yield client, stores
 
 
-def test_submit_tool_approval_decision_applied(_setup: None) -> None:
-    """Return HTTP 200 when decision is applied."""
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.APPLIED,
-    ) as mock_set_decision:
-        response = pytest.client.post(  # type: ignore[attr-defined]
-            "/v1/tool-approvals/decision",
-            json={"approval_id": "approval-1", "approved": True},
+@pytest.mark.parametrize(
+    "decision", [True, False, ContinuationResponse.STOP, ContinuationResponse.CONTINUE]
+)
+def test_decision_routes(client_and_stores, decision):
+    """An authenticated POST resolves exactly one pending decision."""
+    client, stores = client_and_stores
+    if isinstance(decision, bool):
+        path = "/v1/tool-approvals/decision"
+        payload = {"approval_id": "pending", "approved": decision}
+        store = stores["approval_store"]
+    else:
+        path = "/v1/continuations/decision"
+        payload = {"request_id": "pending", "decision": decision.value}
+        store = stores["continuation_store"]
+
+    missing = client.post(path, json=payload)
+    assert missing.status_code == 404
+    assert client.portal is not None
+    if not isinstance(decision, bool):
+        assert missing.json() == {
+            "detail": {
+                "response": "Continuation request not found",
+                "cause": "No pending continuation for request_id pending",
+            }
+        }
+        client.portal.call(
+            partial(store.register, request_id="pending", owner_id="another-user")
         )
-
-    assert response.status_code == 200
-    assert response.json() is None
-    mock_set_decision.assert_called_once_with(
-        "approval-1", DEFAULT_USER_UID, True, store=config.pending_approval_store
+        wrong_owner = client.post(path, json=payload)
+        assert wrong_owner.status_code == 404
+        assert wrong_owner.json() == missing.json()
+        # Use a fresh ID for the authenticated owner's decision.
+        payload["request_id"] = "owned"
+    request_id = payload.get("request_id", "pending")
+    client.portal.call(
+        partial(store.register, request_id=request_id, owner_id=DEFAULT_USER_UID)
     )
-
-
-def test_submit_tool_approval_decision_not_found(_setup: None) -> None:
-    """Return HTTP 404 when approval request is missing."""
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.NOT_FOUND,
-    ):
-        response = pytest.client.post(  # type: ignore[attr-defined]
-            "/v1/tool-approvals/decision",
-            json={"approval_id": "missing-approval", "approved": True},
+    reply = client.post(path, json=payload)
+    assert reply.status_code == 200
+    assert reply.json() is None
+    duplicate = client.post(path, json=payload)
+    assert duplicate.status_code == 409
+    if not isinstance(decision, bool):
+        assert duplicate.json() == {
+            "detail": {
+                "response": "Continuation request already resolved",
+                "cause": "Continuation owned was already resolved",
+            }
+        }
+    assert (
+        client.portal.call(
+            partial(store.wait, request_id=request_id, timeout_seconds=1)
         )
-
-    assert response.status_code == 404
-    assert response.json()["detail"]["response"] == "Approval request not found"
-
-
-def test_submit_tool_approval_decision_already_resolved(_setup: None) -> None:
-    """Return HTTP 409 when approval request was already resolved."""
-    with patch(
-        "ols.app.endpoints.tool_approvals.set_approval_decision",
-        return_value=ApprovalSetResult.ALREADY_RESOLVED,
-    ):
-        response = pytest.client.post(  # type: ignore[attr-defined]
-            "/v1/tool-approvals/decision",
-            json={"approval_id": "resolved-approval", "approved": False},
-        )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["response"] == "Approval request already resolved"
+        is decision
+    )

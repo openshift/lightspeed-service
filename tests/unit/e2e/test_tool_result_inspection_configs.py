@@ -14,7 +14,8 @@ COMBINED_CONFIG_PATH = (
 
 # Provider entries expected in the combined CR. Secret names follow the
 # create_secrets() multi-provider scheme (<provider> with "_" mapped to "-"
-# plus "creds"); bedrock keeps the fixed llmcreds IAM secret.
+# plus "creds").
+# TODO(OLS-5148, OLS-5147): Restore Bedrock and Watsonx inspection config coverage.
 EXPECTED_PROVIDERS: dict[str, dict[str, Any]] = {
     "openai": {
         "type": "openai",
@@ -26,11 +27,6 @@ EXPECTED_PROVIDERS: dict[str, dict[str, Any]] = {
         "models": ["gpt-6-luna"],
         "secret": "azure-openaicreds",
     },
-    "bedrock": {
-        "type": "bedrock",
-        "models": ["anthropic.claude-haiku-5-5", "openai.gpt-6-luna"],
-        "secret": "llmcreds",
-    },
     "google_vertex": {
         "type": "google_vertex",
         "models": ["gemini-3.1-flash-lite"],
@@ -40,11 +36,6 @@ EXPECTED_PROVIDERS: dict[str, dict[str, Any]] = {
         "type": "google_vertex_anthropic",
         "models": ["claude-haiku-5-5"],
         "secret": "google-vertex-anthropiccreds",
-    },
-    "watsonx": {
-        "type": "watsonx",
-        "models": ["ibm/granite-4-h-small"],
-        "secret": "watsonxcreds",
     },
     "rhoai_vllm": {
         "type": "rhoai_vllm",

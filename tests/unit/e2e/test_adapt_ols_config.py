@@ -72,6 +72,7 @@ def test_collection_keeps_inspection_tests_only_for_inspection_suffix(
     assert [item.name for item in items] == expected
 
 
+# TODO(OLS-5148, OLS-5147): Restore Bedrock and Watsonx in the combined template.
 @pytest.mark.parametrize(
     "providers,suffix",
     [
@@ -80,10 +81,8 @@ def test_collection_keeps_inspection_tests_only_for_inspection_suffix(
             [
                 "openai",
                 "azure_openai",
-                "bedrock",
                 "google_vertex",
                 "google_vertex_anthropic",
-                "watsonx",
                 "rhoai_vllm",
                 "rhelai_vllm",
             ],

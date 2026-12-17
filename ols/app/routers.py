@@ -27,6 +27,7 @@ def include_routers(app: FastAPI) -> None:
     app.include_router(mcp_client_headers.router, prefix="/v1")
     app.include_router(mcp_apps.router, prefix="/v1")
     app.include_router(tool_approvals.router, prefix="/v1")
+    app.include_router(tool_approvals.continuation_router, prefix="/v1")
     app.include_router(feedback.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
     app.include_router(health.router)

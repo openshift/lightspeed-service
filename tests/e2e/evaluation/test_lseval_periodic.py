@@ -44,12 +44,10 @@ import yaml
 # LSEval periodic provider matrix (operator-backed backends under test)
 _LSEVAL_PERIODIC_PROVIDERS = (
     "openai",
-    "watsonx",
     "azure_openai",
     "rhoai_vllm",
     "vertex_gemini",
     "vertex_claude",
-    "bedrock_openai",
 )
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent

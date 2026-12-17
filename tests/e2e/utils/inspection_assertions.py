@@ -1,7 +1,9 @@
 """Safe assertions for rejected e2e tool results."""
 
+import json
 import re
 from collections.abc import Mapping
+from typing import Any
 
 import pytest
 
@@ -75,6 +77,40 @@ def assert_inspection_outcome(outcomes: list[str], expected: str) -> None:
         or (expected == "benign" and "malicious" in outcomes)
     ):
         pytest.fail(f"Expected inspection outcome {expected}; observed {outcomes}")
+
+
+def _omit_audit_tool_result(span: dict[str, Any]) -> None:
+    if not span["name"].startswith("execute_tool "):
+        return
+    attrs = span["attributes"]
+    if not any(
+        attr.get("key") == "gen_ai.operation.name"
+        and attr.get("value") == {"stringValue": "execute_tool"}
+        for attr in attrs
+    ):
+        return
+    for attr in attrs:
+        if attr.get("key") == "gen_ai.tool.call.result":
+            attr.pop("value", None)
+
+
+def service_logs_contain_rejected_result(logs: str, result: str) -> bool:
+    """Look for rejected content outside native tool-result audit attributes."""
+    for line in logs.splitlines():
+        if result not in line:
+            continue
+        try:
+            record = json.loads(line)
+            for resource in record["resourceSpans"]:
+                for scope in resource["scopeSpans"]:
+                    for span in scope["spans"]:
+                        _omit_audit_tool_result(span)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            # An ordinary or malformed log record is not an audit exemption.
+            return True
+        if result in json.dumps(record, ensure_ascii=False):
+            return True
+    return False
 
 
 def assert_rejected_result_absent(source_matches: Mapping[str, bool]) -> None:

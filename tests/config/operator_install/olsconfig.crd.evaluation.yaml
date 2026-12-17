@@ -32,13 +32,6 @@ spec:
                 effort: medium
         name: openai
         type: openai
-      - credentialsSecretRef:
-          name: watsonxcreds
-        projectID: ad629765-c373-4731-9d69-dc701724c081
-        models:
-          - name: ibm/granite-4-h-small
-        name: watsonx
-        type: watsonx
   ols:
     defaultModel: gpt-6-luna
     defaultProvider: openai

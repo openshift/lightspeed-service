@@ -13,12 +13,13 @@ from typing import Any, AsyncGenerator, Generator, Optional, Union
 from anyio import CancelScope
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
+from langchain_core.exceptions import ContextOverflowError
+from lightspeed_agent_core.inspection.errors import ToolResultSafetyInspectionFailed
 from starlette.types import Send
 
 from ols import config, constants
 from ols.app.endpoints.ols import (
     calc_tokens,
-    consume_tokens,
     generate_response,
     get_available_quotas,
     log_processing_durations,
@@ -41,12 +42,7 @@ from ols.app.models.models import (
 )
 from ols.constants import MEDIA_TYPE_TEXT
 from ols.src.auth.auth import get_auth_dependency
-from ols.src.tools.tool_result_inspection import (
-    TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
-    TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
-    ToolResultInspectionError,
-    ToolResultRejectedError,
-)
+from ols.src.query_helpers.history_support import persist_compacted_history
 from ols.utils import errors_parsing
 from ols.utils.audit_logger import AuditContext
 from ols.utils.token_handler import PromptTooLongError
@@ -181,7 +177,7 @@ def stream_start_event(conversation_id: str) -> str:
     )
 
 
-def stream_event(  # pylint: disable=R0911
+def stream_event(  # noqa: C901  # pylint: disable=R0911
     data: dict[str, object], event_type: str, media_type: str
 ) -> str:
     """Build an item to yield based on media type.
@@ -205,6 +201,10 @@ def stream_event(  # pylint: disable=R0911
                 text_output = f"\nTool call: {json.dumps(data)}\n"
             case "approval_required":
                 text_output = f"\nApproval request: {json.dumps(data)}\n"
+            case "continuation_required":
+                text_output = f"\nStop or continue: {json.dumps(data)}\n"
+            case "skill_load_started":
+                text_output = f"\nLoading skill: {data.get('name', 'unknown')}\n"
             case "tool_result":
                 text_output = f"\nTool result: {json.dumps(data)}\n"
             case "skill_selected":
@@ -302,31 +302,18 @@ def generic_llm_error(error: Exception, media_type: str) -> str:
     Returns:
         str: The error message formatted for the media type.
     """
-    if isinstance(error, ToolResultRejectedError):
+    if isinstance(error, ToolResultSafetyInspectionFailed):
         if media_type == MEDIA_TYPE_TEXT:
-            return TOOL_RESULT_SAFETY_FAILURE_MESSAGE
+            return constants.TOOL_RESULT_SAFETY_FAILURE_MESSAGE
         return format_stream_data(
             {
                 "event": "error",
                 "data": {
-                    "response": TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
+                    "response": constants.TOOL_RESULT_SAFETY_FAILURE_MESSAGE,
                     "cause": "",
                 },
             }
         )
-    if isinstance(error, ToolResultInspectionError):
-        if media_type == MEDIA_TYPE_TEXT:
-            return TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE
-        return format_stream_data(
-            {
-                "event": "error",
-                "data": {
-                    "response": TOOL_RESULT_CLASSIFIER_FAILURE_MESSAGE,
-                    "cause": "",
-                },
-            }
-        )
-
     logger.error(
         "Error while obtaining answer for user question (streaming): error_type=%s",
         type(error).__name__,
@@ -464,6 +451,7 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
         tool_calls: list[dict[str, object]] = []
         tool_results: list[dict[str, object]] = []
         history_truncated: bool = False
+        compacted_history: tuple[tuple[str, str], ...] | None = None
         idx: int = 0
         was_reasoning: bool = False
         token_counter: Optional[TokenCounter] = None
@@ -482,10 +470,13 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                             event_type=LLM_TOOL_CALL_EVENT,
                             media_type=media_type,
                         )
-                    case StreamChunkType.APPROVAL_REQUIRED:
+                    case (
+                        StreamChunkType.APPROVAL_REQUIRED
+                        | StreamChunkType.CONTINUATION_REQUIRED
+                    ):
                         yield stream_event(
                             data=item.data,
-                            event_type=StreamChunkType.APPROVAL_REQUIRED.value,
+                            event_type=item.type.value,
                             media_type=media_type,
                         )
                     case StreamChunkType.TOOL_RESULT:
@@ -495,10 +486,13 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                             event_type=LLM_TOOL_RESULT_EVENT,
                             media_type=media_type,
                         )
-                    case StreamChunkType.SKILL_SELECTED:
+                    case (
+                        StreamChunkType.SKILL_SELECTED
+                        | StreamChunkType.SKILL_LOAD_STARTED
+                    ):
                         yield stream_event(
                             data=item.data,
-                            event_type=StreamChunkType.SKILL_SELECTED.value,
+                            event_type=item.type.value,
                             media_type=media_type,
                         )
                     case StreamChunkType.HISTORY_COMPRESSION_START:
@@ -558,6 +552,7 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                     case StreamChunkType.END:
                         rag_chunks = item.data["rag_chunks"]
                         history_truncated = item.data["truncated"]
+                        compacted_history = item.data.get("compacted_history")
                         token_counter = item.data["token_counter"]
                     case _:
                         msg = (
@@ -566,7 +561,11 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                         )
                         logger.error(msg)
                         raise ValueError(msg)
-        except PromptTooLongError as summarizer_error:
+        except (PromptTooLongError, ContextOverflowError) as summarizer_error:
+            if isinstance(summarizer_error, ContextOverflowError):
+                summarizer_error = PromptTooLongError(
+                    "The input exceeds the model's context window"
+                )
             if audit_ctx:
                 audit_ctx.logger.request_failed(error="prompt_too_long")
             yield prompt_too_long_error(summarizer_error, media_type)
@@ -584,6 +583,13 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
         try:
             store_cm = audit_ctx.span("request.store") if audit_ctx else nullcontext()
             with store_cm:
+                if compacted_history is not None:
+                    persist_compacted_history(
+                        user_id=user_id,
+                        conversation_id=conversation_id,
+                        skip_user_id_check=skip_user_id_check,
+                        history=compacted_history,
+                    )
                 store_data(
                     user_id,
                     conversation_id,
@@ -601,16 +607,6 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
 
             input_tokens = calc_tokens(token_counter, "input_tokens")
             output_tokens = calc_tokens(token_counter, "output_tokens")
-
-            consume_tokens(
-                config.quota_limiters,
-                config.token_usage_history,
-                user_id,
-                input_tokens,
-                output_tokens,
-                llm_request.provider or config.ols_config.default_provider,
-                llm_request.model or config.ols_config.default_model,
-            )
 
             available_quotas = get_available_quotas(config.quota_limiters, user_id)
 

@@ -2,6 +2,9 @@
 
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import FastAPI, Request, Response
 from starlette.datastructures import Headers
@@ -13,9 +16,30 @@ from ols import config, constants, version
 from ols.app import metrics, routers
 from ols.constants import SERVICE_NAME
 from ols.src.config_status import extract_config_status, store_config_status
-from ols.src.tools.offloaded_content import cleanup_offload_storage
+from ols.src.llms.agent_executors import initialize_agent_executors
+
+
+def _executor_scratch_dir() -> Path | None:
+    scratch_dir = config.ols_config.executor_scratch_dir
+    if scratch_dir is None:
+        return None
+    root = scratch_dir.resolve(strict=True)
+    # Check the mounted directory using the service process's permissions.
+    with TemporaryDirectory(dir=root):
+        pass
+    return root
+
+
+@asynccontextmanager
+async def lifespan(_application: FastAPI) -> AsyncGenerator[None, None]:
+    """Set up chat executors before accepting traffic."""
+    config.executor_scratch_dir = _executor_scratch_dir()
+    config.agent_executors = initialize_agent_executors()
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title=f"Swagger {SERVICE_NAME} service - OpenAPI",
     description=f"{SERVICE_NAME} service API specification.",
     version=version.__version__,
@@ -262,8 +286,6 @@ def _collect_app_route_paths(routes: list[BaseRoute]) -> list[str]:
 
 
 app_routes_paths = _collect_app_route_paths(app.routes)
-
-cleanup_offload_storage(config.ols_config.offload_storage_path)
 
 if config.ols_config.user_data_collection.config_status_enabled:
     try:

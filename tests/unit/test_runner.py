@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 import runner
-from ols.core import rhokp_mcp
+from ols.src.tools import rhokp
 
 
 def test_load_index_waits_for_rhokp_before_loading_index(
@@ -28,7 +28,7 @@ def test_load_index_waits_for_rhokp_before_loading_index(
         events.append("rhokp_mcp")
 
     monkeypatch.setattr(runner, "config", ConfigStub(), raising=False)
-    monkeypatch.setattr(rhokp_mcp, "initialize_rhokp_mcp", initialize_rhokp_mcp)
+    monkeypatch.setattr(rhokp, "initialize_rhokp_mcp", initialize_rhokp_mcp)
 
     runner.load_index()
 

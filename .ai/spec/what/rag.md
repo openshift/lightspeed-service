@@ -1,6 +1,6 @@
 # RAG (Retrieval-Augmented Generation)
 
-The RAG subsystem augments LLM responses with relevant documentation. OpenShift product documentation is retrieved through RHOKP's dedicated MCP search tool; customer-supplied content is retrieved from local FAISS indexes (BYOK). Hybrid RAG is also used to filter generic MCP tools and select skills.
+The RAG subsystem augments LLM responses with relevant documentation. OpenShift product documentation is retrieved through RHOKP's dedicated MCP search tool; customer-supplied content is retrieved from local FAISS indexes (BYOK). Hybrid RAG is also used to filter generic MCP tools. Native skill discovery is separate.
 
 ## Behavioral Rules — OpenShift Documentation (RHOKP MCP)
 
@@ -39,7 +39,7 @@ The RAG subsystem augments LLM responses with relevant documentation. OpenShift 
 ## Behavioral Rules — Tool & Skill Filtering (Hybrid RAG)
 
 1. The hybrid retrieval system combines dense retrieval (cosine similarity via an in-memory Qdrant vector store) with sparse retrieval (BM25 keyword matching). Scores are fused using a weighted linear combination controlled by a configurable alpha parameter: alpha = 1.0 means pure dense retrieval, alpha = 0.0 means pure sparse retrieval. Results below a configurable similarity threshold must be discarded.
-2. The tools hybrid RAG instance must only be created when tool filtering configuration is present and generic MCP servers are configured. The skills hybrid RAG instance must only be created when skills configuration is present and a skills directory containing valid skill definitions exists.
+2. The tools hybrid RAG instance must only be created when tool filtering configuration is present and generic MCP servers are configured.
 
 ## Configuration Surface
 

@@ -473,6 +473,66 @@
                 }
             }
         },
+        "/v1/continuations/decision": {
+            "post": {
+                "tags": [
+                    "continuations"
+                ],
+                "summary": "Submit Continuation Decision",
+                "description": "Acknowledge a Stop or Continue decision on the original stream.",
+                "operationId": "submit_continuation_decision_v1_continuations_decision_post",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ContinuationDecisionRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Continuation request not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Continuation request already resolved",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/feedback/status": {
             "get": {
                 "tags": [
@@ -1125,6 +1185,33 @@
                         "username": "user1"
                     }
                 ]
+            },
+            "ContinuationDecisionRequest": {
+                "properties": {
+                    "request_id": {
+                        "type": "string",
+                        "title": "Request Id"
+                    },
+                    "decision": {
+                        "$ref": "#/components/schemas/ContinuationResponse"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "request_id",
+                    "decision"
+                ],
+                "title": "ContinuationDecisionRequest",
+                "description": "Decision for a paused query."
+            },
+            "ContinuationResponse": {
+                "type": "string",
+                "enum": [
+                    "continue",
+                    "stop"
+                ],
+                "title": "ContinuationResponse",
+                "description": "User decision for a paused chat execution."
             },
             "ConversationData": {
                 "properties": {

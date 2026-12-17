@@ -14,7 +14,8 @@ from tests.e2e.evaluation.test_lseval_periodic import (
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
-def test_periodic_runs_all_six_providers_after_failure(tmp_path: Path) -> None:
+# TODO(OLS-5148, OLS-5147): Restore Bedrock and Watsonx to the active matrix.
+def test_periodic_runs_active_providers_after_failure(tmp_path: Path) -> None:
     """Run every provider sequentially and report any suite failure."""
     entrypoint = (SCRIPTS / "test-lseval-periodic.sh").read_text()
     runner = entrypoint.split("function run_suites() {", 1)[1].split(
@@ -23,14 +24,13 @@ def test_periodic_runs_all_six_providers_after_failure(tmp_path: Path) -> None:
     calls = tmp_path / "calls"
     script = f"""
     function run_suites() {{{runner}
-    run_suite() {{ printf '%s|%s|%s\\n' "$1" "$3" "$5" >> '{calls}'; [[ "$3" != watsonx ]]; }}
+    run_suite() {{ printf '%s|%s|%s\\n' "$1" "$3" "$5" >> '{calls}'; [[ "$3" != azure_openai ]]; }}
     cleanup_ols_operator() {{ :; }}
     run_suites
     """
     env = {
         **os.environ,
         "OPENAI_PROVIDER_KEY_PATH": "openai",
-        "WATSONX_PROVIDER_KEY_PATH": "watsonx",
         "AZUREOPENAI_PROVIDER_KEY_PATH": "azure",
         "VERTEX_PROVIDER_KEY_PATH": "vertex",
         "OLS_IMAGE": "image",
@@ -42,26 +42,22 @@ def test_periodic_runs_all_six_providers_after_failure(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert calls.read_text().splitlines() == [
         "lseval_periodic_openai|openai|gpt-6-luna",
-        "lseval_periodic_watsonx|watsonx|ibm/granite-4-h-small",
         "lseval_periodic_azure_openai|azure_openai|gpt-6-luna",
         "lseval_periodic_vertex_gemini|vertex_gemini|gemini-3.1-flash-lite",
         "lseval_periodic_vertex_claude|vertex_claude|claude-opus-4-6",
-        "lseval_periodic_bedrock_openai|bedrock_openai|openai.gpt-6-luna",
     ]
     assert all(
         provider in _LSEVAL_PERIODIC_PROVIDERS
         for provider in (
             "openai",
-            "watsonx",
             "azure_openai",
             "vertex_gemini",
             "vertex_claude",
-            "bedrock_openai",
         )
     )
     assert _agent_names(yaml.safe_load(SYSTEM_CONFIG.read_text())) == set(
         _LSEVAL_PERIODIC_PROVIDERS
-    ) | {"rhelai_vllm"}
+    ) | {"rhelai_vllm", "bedrock_openai", "watsonx"}
 
 
 def _agent_names(config: dict) -> set[str]:

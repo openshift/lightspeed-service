@@ -22,17 +22,10 @@ spec:
       credentialsSecretRef:
         name: azure-openaicreds
       deploymentName: gpt-6-luna
+      apiVersion: "2025-04-01-preview"
       models:
       - name: gpt-6-luna
       url: https://ols-test.openai.azure.com/
-    - name: bedrock
-      type: bedrock
-      url: https://bedrock-mantle.us-east-1.api.aws
-      credentialsSecretRef:
-        name: llmcreds
-      models:
-      - name: anthropic.claude-haiku-5-5
-      - name: openai.gpt-6-luna
     - name: google_vertex
       type: google_vertex
       credentialsSecretRef:
@@ -53,13 +46,6 @@ spec:
         projectID: openshift-lightspeed-tests
         location: global
       url: https://aiplatform.googleapis.com/
-    - name: watsonx
-      type: watsonx
-      credentialsSecretRef:
-        name: watsonxcreds
-      projectID: ad629765-c373-4731-9d69-dc701724c081
-      models:
-      - name: ibm/granite-4-h-small
     - name: rhoai_vllm
       type: rhoai_vllm
       credentialsSecretRef:

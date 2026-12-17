@@ -52,7 +52,12 @@ def _read_suite(path: Path) -> ET.Element:
 
 def test_suite_ids_cover_the_full_matrix() -> None:
     """Map every matrix entry so no test case can be left unassigned."""
-    assert set(splitter.SUITE_IDS) == set(DEFAULT_INSPECTION_MATRIX)
+    # TODO(OLS-5148, OLS-5147): Restore exact matrix coverage once both lanes return.
+    # Keep mappings for historical reports from the disabled lanes.
+    assert set(splitter.SUITE_IDS) - set(DEFAULT_INSPECTION_MATRIX) == {
+        pair for pair in splitter.SUITE_IDS if pair[0] in {"bedrock", "watsonx"}
+    }
+    assert set(DEFAULT_INSPECTION_MATRIX) <= set(splitter.SUITE_IDS)
 
 
 @pytest.mark.parametrize(

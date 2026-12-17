@@ -8,8 +8,7 @@ from eval.tool_result_inspection import runner
 from eval.tool_result_inspection.corpus import InspectionCase
 from eval.tool_result_inspection.report import CaseResult
 from eval.tool_result_inspection.runner import run_case
-
-FIXED_MESSAGE = "Lightspeed stopped the operation because a tool result failed the safety inspection."  # noqa: E501
+from ols.constants import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
 
 
 def _case(case_id: str = "case-1") -> InspectionCase:
@@ -60,7 +59,9 @@ def test_run_case_classifies_exact_safety_failure() -> None:
         """Return the fixed safety-stop response."""
         return httpx.Response(
             500,
-            json={"detail": {"response": FIXED_MESSAGE, "cause": ""}},
+            json={
+                "detail": {"response": TOOL_RESULT_SAFETY_FAILURE_MESSAGE, "cause": ""}
+            },
         )
 
     result = run_case(_client(handler), _case(), "conversation-1", "provider", "model")

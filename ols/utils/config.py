@@ -5,14 +5,12 @@ from __future__ import annotations
 import logging
 import traceback
 from functools import cached_property
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 import yaml
 
 import ols.app.models.config as config_model
 from ols import constants
-from ols.core.skills.skills_rag import SkillsRAG, load_skills_from_directory
 from ols.src.cache.cache_factory import CacheFactory
 from ols.src.quota.quota_limiter_factory import QuotaLimiterFactory
 from ols.src.quota.token_usage_history import TokenUsageHistory
@@ -29,9 +27,11 @@ _TOOL_OUTPUT_RULES = MCP_RULES.compile()
 
 if TYPE_CHECKING:
     from io import TextIOBase
+    from pathlib import Path
 
-    from ols.core.approval import PendingApprovalStoreBase
-    from ols.core.redaction.engine import CompiledRuleSet
+    from lightspeed_agent_core.executor import AgentExecutor
+    from lightspeed_agent_core.redaction.engine import CompiledRuleSet
+
     from ols.src.cache.cache import Cache
     from ols.src.quota.quota_limiter import QuotaLimiter
 
@@ -57,7 +57,8 @@ class AppConfig:
         self._token_usage_history: Optional[TokenUsageHistory] = None
         self.k8s_tools_resolved = False
         self._tools_approval: Optional[config_model.ToolsApprovalConfig] = None
-        self._pending_approval_store: Optional["PendingApprovalStoreBase"] = None
+        self.executor_scratch_dir: Path | None = None
+        self.agent_executors: dict[tuple[str, str], "AgentExecutor"] = {}
         self._cached_byok_embed_model: Any = None
 
     @property
@@ -103,17 +104,6 @@ class AppConfig:
                 self.ols_config.conversation_cache
             )
         return self._conversation_cache
-
-    @property
-    def pending_approval_store(self) -> "PendingApprovalStoreBase":
-        """Return the pending approval store for tool approval flow."""
-        if self._pending_approval_store is None:
-            from ols.core.approval import (  # pylint: disable=import-outside-toplevel
-                create_pending_approval_store,
-            )
-
-            self._pending_approval_store = create_pending_approval_store()
-        return self._pending_approval_store
 
     @property
     def quota_limiters(self) -> list[QuotaLimiter]:
@@ -175,7 +165,7 @@ class AppConfig:
     def _byok_embed_model(self) -> Any:
         """Load and cache the BYOK HuggingFace embedding model.
 
-        Shared by tools_rag and skills_rag so the model weights are loaded once.
+        Used by tools_rag to rank tool definitions.
         """
         if self._cached_byok_embed_model is not None:
             return self._cached_byok_embed_model
@@ -217,44 +207,6 @@ class AppConfig:
             )
         return None
 
-    @cached_property
-    def skills_rag(self) -> Optional[SkillsRAG]:
-        """Return the SkillsRAG instance for skill selection.
-
-        Only creates the instance if skills configuration exists. Loads skills
-        from the configured directory and populates the index eagerly.
-        """
-        skills_config = self.config.ols_config.skills
-        if skills_config is None:
-            return None
-
-        skills_dir = Path(skills_config.skills_dir)
-        if not skills_dir.is_dir():
-            logger.warning("Skills directory does not exist: %s", skills_dir)
-            return None
-
-        skills = load_skills_from_directory(skills_dir)
-        if not skills:
-            logger.warning("No skills found in %s", skills_dir)
-            return None
-
-        try:
-            embed_model = self._byok_embed_model()
-        except Exception:
-            logger.exception(
-                "Failed to load embedding model for skills; skills disabled"
-            )
-            return None
-
-        rag = SkillsRAG(
-            encode_fn=embed_model.get_text_embedding,
-            alpha=skills_config.alpha,
-            threshold=skills_config.threshold,
-        )
-        rag.populate_skills(skills)
-
-        return rag
-
     @property
     def proxy_config(self) -> Optional[config_model.ProxyConfig]:
         """Return the proxy configuration."""
@@ -293,14 +245,11 @@ class AppConfig:
             self._query_filters = None
             self._rag_index_loader = None
             self._tools_approval = None
-            self._pending_approval_store = None
             # Clear cached_property if it exists
             if "mcp_servers_dict" in self.__dict__:
                 del self.__dict__["mcp_servers_dict"]
             if "tools_rag" in self.__dict__:
                 del self.__dict__["tools_rag"]
-            if "skills_rag" in self.__dict__:
-                del self.__dict__["skills_rag"]
         except Exception as e:
             print(f"Failed to load config file {config_file}: {e!s}")
             print(traceback.format_exc())

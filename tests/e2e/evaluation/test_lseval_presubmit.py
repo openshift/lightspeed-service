@@ -37,12 +37,10 @@ from tests.e2e.evaluation.test_lseval_periodic import (
 
 _LSEVAL_PRESUBMIT_PROVIDERS = (
     "openai",
-    "watsonx",
     "azure_openai",
     "rhoai_vllm",
     "vertex_gemini",
     "vertex_claude",
-    "bedrock_openai",
 )
 
 EVAL_DATA_SHORT = EVAL_DIR / "eval_data_short.yaml"

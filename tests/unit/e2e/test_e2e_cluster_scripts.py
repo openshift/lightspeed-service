@@ -50,16 +50,16 @@ TOOL_CALLING_MATRIX_RUN_SUITE = re.compile(
     r'"(?P<entries>[^"]+)" "(?P<credentials>[^"]+)" '
     r'"(?P<model>[^"]+)" "\$OLS_IMAGE" "(?P<suffix>[^"]+)"\s*$'
 )
+# TODO(OLS-5148, OLS-5147): Restore Bedrock and Watsonx matrix coverage once supported.
 PR_TOOL_CALLING_MATRICES = {
     (
         "tool_calling_matrix",
         "tool_calling",
         "openai_tool_calling:openai:gpt-6-luna "
         "azure_openai_tool_calling:azure_openai:gpt-6-luna "
-        "bedrock_openai_tool_calling:bedrock:openai.gpt-6-luna "
         "google_vertex_anthropic_tool_calling:google_vertex_anthropic:claude-haiku-5-5 "
         "google_vertex_tool_calling:google_vertex:gemini-3.1-flash-lite",
-        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam "
+        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH "
         "$VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH",
         "multi",
         "tool_calling_all",
@@ -80,12 +80,10 @@ PERIODIC_TOOL_CALLING_MATRICES = {
         "tool_calling",
         "openai_tool_calling:openai:gpt-6-luna "
         "azure_openai_tool_calling:azure_openai:gpt-6-luna "
-        "bedrock_openai_tool_calling:bedrock:openai.gpt-6-luna "
         "google_vertex_anthropic_tool_calling:google_vertex_anthropic:claude-haiku-5-5 "
-        "watsonx_tool_calling:watsonx:ibm/granite-4-h-small "
         "google_vertex_tool_calling:google_vertex:gemini-3.1-flash-lite",
-        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam "
-        "$VERTEX_PROVIDER_KEY_PATH $WATSONX_PROVIDER_KEY_PATH "
+        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH "
+        "$VERTEX_PROVIDER_KEY_PATH "
         "$VERTEX_PROVIDER_KEY_PATH",
         "multi",
         "tool_calling_all",
@@ -103,11 +101,11 @@ PERIODIC_TOOL_CALLING_MATRICES = {
 PR_INSPECTION_TARGETS = {
     (
         "tool_result_inspection",
-        "openai azure_openai bedrock google_vertex google_vertex_anthropic "
-        "watsonx rhoai_vllm rhelai_vllm",
-        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH iam "
+        "openai azure_openai google_vertex google_vertex_anthropic "
+        "rhoai_vllm rhelai_vllm",
+        "$OPENAI_PROVIDER_KEY_PATH $AZUREOPENAI_PROVIDER_KEY_PATH "
         "$VERTEX_PROVIDER_KEY_PATH $VERTEX_PROVIDER_KEY_PATH "
-        "$WATSONX_PROVIDER_KEY_PATH $OPENAI_PROVIDER_KEY_PATH "
+        "$OPENAI_PROVIDER_KEY_PATH "
         "$OPENAI_PROVIDER_KEY_PATH",
         "multi",
         "mcp_inspection_all",
@@ -555,7 +553,7 @@ def test_cluster_script_matrix_filter_narrows_only_matrices(
     assert "azure_openai_gpt6_tool_calling" not in lines
     # the filter narrows only the tool-calling matrices
     assert "azure_openai" in lines
-    assert "watsonx" in lines
+    assert "google_vertex" in lines
     assert "data_export" in lines
 
 
