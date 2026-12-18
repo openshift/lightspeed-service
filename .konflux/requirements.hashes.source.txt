@@ -7,34 +7,30 @@ azure-identity==1.27.1 \
     --hash=sha256:27f2bab0b12b159128ea9d8c3b4afeb4b15254f042d8935f031f953b27454e23
 bottleneck==1.6.1 \
     --hash=sha256:d87fd88e01132b7211131c3d12c242e6f30e36fc95786c97d97c74ae26d4c421
-bracex==3.2.4 \
-    --hash=sha256:c1e67eb59f81445dee15b2c588b7c81352b697cfbd6c4931a2943ea6b71eb5ea
-deepagents==0.7.49 \
-    --hash=sha256:c72959880674859a5ca0b3a7f6c721021c5c641aecb457857a2768bd7834f2fe
-google-auth==2.63.5 \
-    --hash=sha256:bfe8f0e09f8e58e8e4c84cb05852a6ec7cfc41f843700b5ff79f3fd77e06914f
-google-cloud-aiplatform==2.12.0 \
-    --hash=sha256:0ecb4013864c477df8a21103a308695490208c98216ae564e3c85223bace39c3
+bracex==3.3 \
+    --hash=sha256:dbe5c3755b873c847a34ab1dd895069ec9b9556d918846a690b78d102afa9ed9
+deepagents==0.7.53 \
+    --hash=sha256:cb3bfe77fb450c1d4fd1b613393478946690729bb27538504279d3d462a18933
+google-auth==2.63.7 \
+    --hash=sha256:98b2b03bdd951e643512e34d3da528c1a7af85d4d2fead61512c3f5a89a3b944
+google-cloud-aiplatform==2.13.0 \
+    --hash=sha256:1aece1b3a6080aba5f5b266dab39e7f0f8385b465241af3efefb185d76f2f48c
 google-cloud-bigquery==3.47.2 \
     --hash=sha256:5d888b9b04bb8390b78ab4ea684033900988d5b88ae297175cfad0040f223cc1
 google-cloud-resource-manager==1.19.0 \
     --hash=sha256:68e5d28ed9091ab1adf04a77876b09d553e97a440fba78163f6ce2b5fe5f2558
-google-cloud-vectorsearch==0.11.6 \
-    --hash=sha256:8547710ecb3ff17cbb438988c1e35fd6b70eb343817f6e86407ebde056f2d43c
+google-cloud-vectorsearch==0.11.7 \
+    --hash=sha256:9aa12db234aee252e03197ea1dd5ca354ac5b32a5064cb75abfd513db853b99e
 google-genai==2.34.0 \
     --hash=sha256:8e182cf3f73384167b96861cf0aef5102b5070f2db1ea11002879e913806ef37
 httpx-aws-auth==4.2.0 \
     --hash=sha256:56a620f05559910160430204116e2598aae306142c49a5a35d170497833cdcba
 kubernetes==33.1.0 \
     --hash=sha256:f64d829843a54c251061a8e7a14523b521f2dc5c896cf6d65ccf348648a88993
-langchain==1.6.0 \
-    --hash=sha256:efbdc7889c4b30a81da02bbc8387cf54b4c98b0abbecccebaa8f2f6a5815bcdc
 langchain-anthropic==1.5.1 \
     --hash=sha256:8bb49b7ebb737afe8be2745ed5bd0401b7a3b427d47b8caef868e1c74ce3fd1e
 langchain-aws==1.8.2 \
     --hash=sha256:7724816305d3ce225e50609401a45ff7fb52ed5a8530cc21feff3ac128f21a4e
-langchain-core==1.9.4 \
-    --hash=sha256:024eab72cff607554e5e4ac87d06459c92124c60a17c0f6626a43258f36c3a29
 langchain-google-genai==4.4.3 \
     --hash=sha256:171ca3a9a7707359def977004b99a84a963193e70e8b2c420ad2109e02ddc8ae
 langchain-google-vertexai==3.3.0 \
@@ -43,36 +39,30 @@ langchain-ibm==1.1.2 \
     --hash=sha256:ae162e7a8eaaf72a945abc92609638049619691e3f4a7c338b80a360574f0bbc
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
-langgraph==1.3.3 \
-    --hash=sha256:971ad22dcb0c3e613ca58f1a1d63a1baa7661cec108ef23eb10b573e0ca5a978
-langgraph-sdk==0.4.17 \
-    --hash=sha256:aab5b3e41c06c98f3d5e226506f7acb8605e88386c1c5289e57c51e5d425d4fa
-langsmith==0.16.12 \
-    --hash=sha256:b65956df0c2719847422cc2fbc786b21c231d4d5f98d0c8ed543d0a087c87bb9
+lightspeed-agent-base==0.1.2 \
+    --hash=sha256:def0b9040f54f0cba6d09f59c811ebcb8303998026d5551991f350ddd3ce6135
 llama-index==0.14.26 \
     --hash=sha256:3a63dc35f76db875bc894ca0e9d68a72462cae164fb38d5a70d8fa472773612f
 llama-index-core==0.14.26 \
     --hash=sha256:dba58bc3fdb4e0a9fb52f8c53123d5a2576b3a8a991b65cd6d19796295f0bcd9
 llama-index-llms-openai==0.9.1 \
     --hash=sha256:b64dc0680d27dd99322c3bd81b670ca063ac86654fabbcde381152a88e5b2e5c
-meteorjson==3.13.0 \
-    --hash=sha256:0e88f4df859e88580cda521e9c84a22260f35cddd94fe9be91b2938e6ba35cdd
 msal==1.40.0 \
     --hash=sha256:333d1bd95a4cf81034b187b96077db46d7e501a2e4eb3ccad10e3d842ea92b8b
-opentelemetry-api==1.46.1 \
-    --hash=sha256:070965952c8c5c5fe4784b19c1a413aaa9d4f9e0651bc3cbac4aa8a74888acd9
-opentelemetry-exporter-otlp-common==0.67b1 \
-    --hash=sha256:86e3687eccce3a4c6adc4c499050c51c8f88c8b8bb4708373500ed7a8df947fb
-opentelemetry-exporter-otlp-proto-common==1.46.1 \
-    --hash=sha256:5f41c35139e0979c1eb5268cebdb4beed84fbd53f957c966a886f77b28669d95
-opentelemetry-exporter-otlp-proto-grpc==1.46.1 \
-    --hash=sha256:f63596ab0b0558261d32c1d6c0dd0aa79e0fb278f1a0946003e04958e1d1efc7
-opentelemetry-proto==1.46.1 \
-    --hash=sha256:a7548cab4c5211b75ca87f8cc8a49dff19d2f70785fd7074833604401e5b4234
-opentelemetry-sdk==1.46.1 \
-    --hash=sha256:11de3f580ca275c8b7e57429c74edb5cea129f5d23222055380be67a683940ce
-opentelemetry-semantic-conventions==0.67b1 \
-    --hash=sha256:5df8882bf844fb44d1a8e9be1ac71264fbb8a810e3a88bc677677f486c8e6208
+opentelemetry-api==1.46.2 \
+    --hash=sha256:8d740299afccbd592fce4e3b37cb48f5f4719ed1ace5415b6e5db9654725ad16
+opentelemetry-exporter-otlp-common==0.67b2 \
+    --hash=sha256:a3e5404a721af0f3a4232f49c26113eaf5ead0bc3528672c92502dd0a9e799e8
+opentelemetry-exporter-otlp-proto-common==1.46.2 \
+    --hash=sha256:c0ecdecc4b61d05e5c9de29f86f89eac295a0320b26caf36f39b0c032ac87fdd
+opentelemetry-exporter-otlp-proto-grpc==1.46.2 \
+    --hash=sha256:e5d5ab7575dd6e47b2091b8e9fe28200f20b534949ac23df1362ead9d3599775
+opentelemetry-proto==1.46.2 \
+    --hash=sha256:2e9a64b5c4ede462fd40fb652df83056ed2dd5b1f0635bc9558bb7363a39a3e9
+opentelemetry-sdk==1.46.2 \
+    --hash=sha256:b7d4f1089b9ffcd76a786c3531a9b781bfa546204828fb154d6b5900bf62c8da
+opentelemetry-semantic-conventions==0.67b2 \
+    --hash=sha256:cdde2abfd9599c97a4bcf297a1554806e5b006f86e5213897ec6c14505bc4f90
 pydantic==2.14.4 \
     --hash=sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba
 pydantic-core==2.50.5 \
@@ -81,10 +71,11 @@ python-frontmatter==1.2.0 \
     --hash=sha256:5b26ccd3cb85af77feb11d83b922c7bb5aeccb0c9d3fb236b938c600b6322984
 rank-bm25==0.2.2 \
     --hash=sha256:096ccef76f8188563419aaf384a02f0ea459503fdf77901378d4fd9d87e5e51d
+transformers==5.24.1 \
+    --hash=sha256:71fae247d9ad61f553fb84de2089f427f5ff2c080686f9deb51e660487e8c270
 typing-inspection==0.4.5 \
     --hash=sha256:7f16c411e7930dc79596d42ab44672a3fe5f60eb34b781a1647e7872363120c7
 validators==0.36.0 \
     --hash=sha256:92ad9ed00bbed320b784cec0ea90b213cf08904cf605b3d0852cfa4108e32a2c
-wcmatch==13.0 \
-    --hash=sha256:ca57423a80aed39b7fb7f8b5def379df1eeab7b7a9c413e34f5a45c8a119e70c
-lightspeed-agent-base==0.1.2 --hash=sha256:def0b9040f54f0cba6d09f59c811ebcb8303998026d5551991f350ddd3ce6135
+wcmatch==13.0.1 \
+    --hash=sha256:66f772f5cc9d493c0444bd347cfae85dc4254742a45823d65e29f9c1ee201cf7
