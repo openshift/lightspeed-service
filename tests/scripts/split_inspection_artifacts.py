@@ -17,6 +17,8 @@ Run after the inspection suite completes:
     python tests/scripts/split_inspection_artifacts.py <artifact_dir> <suite_id>
 """
 
+import json
+import os
 import re
 import shutil
 import sys
@@ -211,10 +213,63 @@ def split_podlogs(cluster_dir: Path, artifact_dir: Path, suite_ids: set[str]) ->
                 shutil.copyfile(log_path, destination)
 
 
+def write_route_summary(junit_path: Path, output: Path) -> None:
+    """Record route evidence even when a requested lane did not produce a testcase."""
+    matrix = os.environ.get("INSPECTION_E2E_MATRIX", "").strip()
+    requested = (
+        [
+            tuple(entry.strip().split("=", 1))
+            for entry in matrix.split(",")
+            if "=" in entry
+        ]
+        if matrix
+        else [pair for pair in SUITE_IDS if pair[0] not in {"bedrock", "watsonx"}]
+    )
+    cases = (
+        parse_xml(junit_path).getroot().iter("testcase") if junit_path.is_file() else ()
+    )
+    evidence = {}
+    for case in cases:
+        name = case.get("name", "")
+        if name.startswith("test_benign_tool_result_passes_inspection["):
+            evidence[name] = case
+    rows = []
+    for provider, model in requested:
+        name = f"test_benign_tool_result_passes_inspection[{provider}--{model.replace('/', '_')}]"
+        case = evidence.get(name)
+        report = _route_result(case)
+        status, _, reason = report.partition(": ")
+        rows.append(
+            {"provider": provider, "model": model, "status": status, "reason": reason}
+        )
+    output.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+    for row in rows:
+        print(
+            f"Inspection route {row['provider']}/{row['model']}: {row['status']}: {row['reason']}"
+        )
+
+
+def _route_result(case: ET.Element | None) -> str:
+    if case is None:
+        return "unverified: route test did not report (not run or setup blocked)"
+    if case.find("skipped") is not None:
+        return "unverified: route test skipped"
+    for prop in case.findall("./properties/property[@name='live_route_coverage']"):
+        value = prop.get("value", "")
+        if value.startswith(("mismatch: ", "unverified: ")):
+            return value
+        if value.startswith("observed: ") and all(
+            case.find(tag) is None for tag in ("failure", "error")
+        ):
+            return value
+    return "unverified: route test failed or completed without route evidence"
+
+
 def main(artifact_dir: str, suite_id: str) -> int:
     """Split the inspection suite artifacts in artifact_dir per provider."""
     artifacts = Path(artifact_dir)
     junit_path = artifacts / f"junit_e2e_{suite_id}.xml"
+    write_route_summary(junit_path, artifacts / f"{suite_id}-route-coverage.json")
     if not junit_path.is_file():
         print(f"No JUnit report at {junit_path}; nothing to split")
         return 0

@@ -38,12 +38,12 @@ EXPECTED_PROVIDERS: dict[str, dict[str, Any]] = {
         "secret": "google-vertex-anthropiccreds",
     },
     "rhoai_vllm": {
-        "type": "rhoai_vllm",
+        "type": "openai",
         "models": ["gpt-4.1-mini"],
         "secret": "rhoai-vllmcreds",
     },
     "rhelai_vllm": {
-        "type": "rhelai_vllm",
+        "type": "openai",
         "models": ["gpt-4.1-mini"],
         "secret": "rhelai-vllmcreds",
     },

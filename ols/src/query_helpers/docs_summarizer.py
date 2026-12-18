@@ -358,6 +358,7 @@ class DocsSummarizer(QueryHelper):
                 cwd=workspace,
                 owner_id=user_id,
                 max_turns=self._get_max_iterations(),
+                reasoning_config=self.model_config.parameters.reasoning_config,
                 tools=all_mcp_tools,
                 trusted_mcp_tools=trusted_names,
                 tool_output_inspection_enabled=(
@@ -367,7 +368,7 @@ class DocsSummarizer(QueryHelper):
             try:
                 async with aclosing(
                     stream_agent(
-                        executor=config.agent_executors[self._route],
+                        executor=config.get_agent_executor(self._route),
                         request=options,
                         rag_chunks=rag_chunks,
                         truncated=truncated,

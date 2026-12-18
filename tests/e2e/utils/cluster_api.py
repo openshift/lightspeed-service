@@ -13,7 +13,11 @@ from kubernetes import client
 from kubernetes.stream import stream
 from openshift.dynamic.exceptions import ConflictError, NotFoundError
 
-from tests.e2e.utils.openshift_client import REQUEST_TIMEOUT, get_client
+from tests.e2e.utils.openshift_client import (
+    REQUEST_TIMEOUT,
+    get_client,
+    websocket_timeout,
+)
 
 NAMESPACE = "openshift-lightspeed"
 RESOURCES = {
@@ -301,7 +305,7 @@ def execute(
     container: str | None = None,
     timeout: int = REQUEST_TIMEOUT,
 ) -> str:
-    """Execute a command with a deadline and a fixed 120-second connection timeout."""
+    """Execute a command with a deadline and the same timeout for the WebSocket handshake."""
     if container is None:
         pod_spec = read_resource("pod", pod, namespace)
         container = (
@@ -314,6 +318,7 @@ def execute(
         )
     deadline = time.monotonic() + timeout
     with (
+        websocket_timeout(timeout),
         closing(client.ApiClient(get_client().client.configuration)) as transport,
         closing(
             stream(

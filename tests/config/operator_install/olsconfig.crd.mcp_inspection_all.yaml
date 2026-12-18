@@ -47,13 +47,15 @@ spec:
         location: global
       url: https://aiplatform.googleapis.com/
     - name: rhoai_vllm
-      type: rhoai_vllm
+      # Historical CI lane ID; this fixture uses native OpenAI.
+      type: openai
       credentialsSecretRef:
         name: rhoai-vllmcreds
       models:
       - name: gpt-4.1-mini
     - name: rhelai_vllm
-      type: rhelai_vllm
+      # Historical CI lane ID; this fixture uses native OpenAI.
+      type: openai
       credentialsSecretRef:
         name: rhelai-vllmcreds
       models:

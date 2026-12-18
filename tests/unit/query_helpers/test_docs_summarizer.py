@@ -357,3 +357,23 @@ def test_batch_request_keeps_cached_history_separate(monkeypatch):
     assert "old question" not in request.system_prompt
     assert answer.response == "answer"
     assert answer.compacted_history == (("summary", ""),)
+
+
+@pytest.mark.parametrize(
+    "reasoning", [None, {}, {"thinking_enabled": False, "extra": {"value": 0}}]
+)
+def test_query_forwards_reasoning_config_unchanged(monkeypatch, reasoning):
+    """Base, not Service, interprets the per-model reasoning dictionary."""
+    summarizer = DocsSummarizer()
+    monkeypatch.setattr(summarizer.provider_config, "type", "google_vertex_anthropic")
+    monkeypatch.setattr(
+        summarizer.model_config.parameters, "reasoning_config", reasoning
+    )
+    batch_query = AsyncMock(return_value=ResultEvent(text="answer"))
+    monkeypatch.setattr(
+        config,
+        "agent_executors",
+        {summarizer._route: MagicMock(batch_query=batch_query)},
+    )
+    summarizer.create_response("question")
+    assert batch_query.await_args.kwargs["request"].reasoning_config == reasoning
