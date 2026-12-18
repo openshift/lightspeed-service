@@ -81,7 +81,7 @@ The YAML file has four top-level sections:
 | `ols_config.system_prompt_path` | string | none | Path to file containing custom system prompt | -- |
 | `ols_config.executor_scratch_dir` | path | unset | Optional absolute writable scratch root. Validated at startup; used to create per-request temporary directories. Does not enable host tools or disk offload. | -- |
 | `ols_config.history_compression_enabled` | bool | true | Legacy parsed option; it does not control compaction in the Base execution path. | -- |
-| `ols_config.max_iterations` | int | mode-dependent | Tool-calling loop iteration cap (ask=5, troubleshooting=35) | -- |
+| `ols_config.max_iterations` | int | None | Raise the graph-step limit above 40. Lower values have no effect. | -- |
 | `ols_config.tool_round_cap_fraction` | float | 0.6 | Max fraction of remaining tool token budget usable per round (0.3--0.8) | -- |
 | `ols_config.guardrails.tool_result_inspection.enabled` | bool | true | Enable LLM inspection of model-visible tool results and errors | see what/tools.md |
 | `ols_config.credential_hot_reload` | bool | false | When true, LLM credentials are re-read from disk on each request (OLS-3450) |

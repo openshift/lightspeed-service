@@ -34,10 +34,9 @@ The service is being rebranded to "Red Hat OpenShift Intelligent Assistant."
    responds only to questions relevant to the configured product domain.
    Off-topic or harmful queries are rejected.
 
-5. Two query modes control the system prompt and tool-calling depth:
-   **ASK** (general product questions) and **TROUBLESHOOTING** (diagnostic
-   and remediation questions with more tool-calling iterations allowed).
-   The mode is specified per request.
+5. One [prompt](prompts.md) supports questions, assessments and diagnosis
+   in the same chat. The model uses each message and the conversation history
+   to decide whether it needs live cluster data.
 
 6. Responses are streamed token-by-token to the client as the LLM generates
    them, reducing perceived latency. A non-streaming endpoint is also
@@ -105,9 +104,8 @@ The service is being rebranded to "Red Hat OpenShift Intelligent Assistant."
 16. When MCP tools are configured, the LLM may request tool calls during
     query processing. The service executes tool calls against MCP servers
     and feeds results back to the LLM in an iterative loop. The maximum
-    number of iterations is mode-dependent: ASK mode has a lower default
-    limit than TROUBLESHOOTING mode. A per-request override is available
-    via `ols_config.max_iterations`.
+    number of graph steps defaults to 40. Administrators can raise this
+    limit with `ols_config.max_iterations`. See [execution limits](tools.md#execution-limit).
 
 17. Tool filtering can be enabled (via `ols_config.tool_filtering`) to
     select the most relevant tools for a given query using hybrid
@@ -273,7 +271,7 @@ All configuration is read from `olsconfig.yaml` (path overridden via the
 | `ols_config.user_data_collection` | Feedback and transcript collection toggles and storage paths |
 | `ols_config.logging_config` | Log levels for app, libraries, and uvicorn; metric log suppression |
 | `ols_config.system_prompt_path` | Path to custom system prompt file |
-| `ols_config.max_iterations` | Override default max tool-calling iterations |
+| `ols_config.max_iterations` | Raise the graph-step limit above 40 |
 | `ols_config.history_compression_enabled` | Enable/disable history summarization (default: true) |
 | `ols_config.proxy_config` | HTTP/HTTPS proxy and no-proxy settings |
 | `ols_config.tool_filtering` | Tool filtering via hybrid RAG (embed model, alpha, top_k, threshold) |

@@ -69,7 +69,6 @@ Submit a question and receive a complete JSON response.
 | attachments     | array of Attachment                          | no       | null           | Supplementary content (see Attachments section) |
 | media_type      | string                                       | no       | `"text/plain"` | Must be `text/plain` or `application/json` |
 | mcp_headers     | object (server name -> header key/value map) | no       | null           | Client-provided auth headers for MCP servers |
-| mode            | string                                       | no       | `"ask"`        | Query mode: `ask` or `troubleshooting` |
 
 **Validation rules:**
 - `provider` and `model` must both be specified or both omitted. Specifying only one returns 422.
@@ -707,14 +706,18 @@ YAML attachments containing `kind` and `metadata.name` fields are treated as nam
 
 ---
 
-## Query Modes
+## Compatibility with older query clients
 
-The `mode` field on query requests controls which system prompt and iteration limits are used. See `what/query-processing.md` for processing details and `what/agent-modes.md` for mode-specific behavior.
+Both `/v1/query` and `/v1/streaming_query` accept the optional legacy field
+`mode` at runtime. Omit it from the public OpenAPI request schema and
+examples, including the list of required fields.
 
-| Mode              | Default max iterations | Description |
-|-------------------|------------------------|-------------|
-| `ask`             | 5                      | General Q&A mode (default) |
-| `troubleshooting` | 35                     | Troubleshooting mode with higher iteration limit for tool use |
+- Accept only `ask` and `troubleshooting` when supplied. Return HTTP 422
+  for any other value, including `null`. Keep rejecting unknown fields.
+- If omitted, do not assign a default or add `metadata.mode` to the transcript.
+- If supplied, copy the value to [transcript metadata](observability.md)
+  only. It must never change the [prompt](prompts.md), available tools,
+  execution limit or [chat behavior](query-processing.md#chat-behavior).
 
 ---
 

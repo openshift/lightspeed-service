@@ -15,8 +15,7 @@ These specs define the requirements, behaviors, and architecture for the OLS lig
 |------|-------------|
 | [system-overview.md](what/system-overview.md) | Core capabilities, user personas, deployment models, system boundaries |
 | [api.md](what/api.md) | REST API contracts: all 16 endpoints, request/response shapes, streaming events, middleware |
-| [query-processing.md](what/query-processing.md) | 8-stage pipeline from user query to LLM response: redaction, RAG, history, skills, tools, storage |
-| [agent-modes.md](what/agent-modes.md) | ASK vs TROUBLESHOOTING: iteration limits, system prompts, behavioral differences |
+| [query-processing.md](what/query-processing.md) | Chat behavior, request preparation, execution and history |
 | [conversation-history.md](what/conversation-history.md) | Storage backends, CRUD operations, compression, user isolation, concurrency |
 | [llm-providers.md](what/llm-providers.md) | Provider contract, 10 provider types with deviations, parameter system, reasoning models |
 | [rag.md](what/rag.md) | OpenShift documentation via RHOKP MCP; BYOK retrieval via FAISS; hybrid RAG for tool filtering |
@@ -78,7 +77,6 @@ When what/ and how/ file names don't match 1:1, this table maps behavioral specs
 | `llm-providers.md` | `llm-providers.md` |
 | `tools.md` | `tools.md` |
 | `api.md` | _(no dedicated how/ -- see `project-structure.md` for router/endpoint layout)_ |
-| `agent-modes.md` | _(behavioral only -- mode selection in `how/query-pipeline.md`)_ |
 | `auth.md` | `auth.md` |
 | `quota.md` | `quota.md` |
 | `rag.md` | _(see `how/project-structure.md` RAG section)_ |
@@ -97,7 +95,7 @@ OpenShift Lightspeed evolved through these phases:
 2. **Early Access** (Q1-Q2 2024): Configuration system, conversation cache, auth, multi-provider, metrics, feedback
 3. **Tech Preview** (Q3 2024): Streaming, RHOAI/RHELAI providers, Azure Entra ID, TLS profiles
 4. **GA** (Q4 2024 - Q1 2025): PostgreSQL cache, quota management, FIPS, disconnected mode, transcripts
-5. **Post-GA** (2025-2026): MCP tools, context-aware queries, skills, tool approval, BYOK, custom system prompts, query modes, dynamic config reload
+5. **Post-GA** (2025-2026): MCP tools, context-aware queries, skills, tool approval, BYOK, custom system prompts, dynamic config reload
 
 ## Conventions
 
