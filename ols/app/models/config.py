@@ -63,11 +63,12 @@ class ModelParameters(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def reject_removed_temperature_flag(cls, data: Any) -> Any:
-        """Reject the removed temperature capability flag."""
+    def ignore_removed_temperature_flag(cls, data: Any) -> Any:
+        """Warn about the removed temperature capability flag without using it."""
         if isinstance(data, dict) and "temperature_supported" in data:
-            raise checks.InvalidConfigurationError(
-                "temperature_supported is no longer supported"
+            logging.getLogger(__name__).warning(
+                "Ignoring deprecated models[].parameters.temperature_supported; "
+                "set temperature explicitly or omit it to use the provider default"
             )
         return data
 
@@ -91,17 +92,11 @@ class ModelConfig(BaseModel):
 
     name: str
 
-    # TODO: OLS-656 Switch OLS operator to use provider-specific configuration parameters
-    url: Optional[AnyHttpUrl] = None
-    credentials: Optional[str] = None
-
     context_window_size: PositiveInt = constants.DEFAULT_CONTEXT_WINDOW_SIZE
     parameters: ModelParameters = ModelParameters()
     # Set and validated against context_window_size in Config._compute_tool_budgets
     # (max_tokens_for_response + max_tokens_for_tools must fit in the window).
     max_tokens_for_tools: int = 0
-
-    options: Optional[dict[str, Any]] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -110,9 +105,17 @@ class ModelConfig(BaseModel):
         if data.get("name") is None:
             raise checks.InvalidConfigurationError("model name is missing")
 
-        data["credentials"] = checks.read_secret(
-            data, constants.CREDENTIALS_PATH_SELECTOR, constants.API_TOKEN_FILENAME
-        )
+        for field in ("url", constants.CREDENTIALS_PATH_SELECTOR):
+            if field in data:
+                logging.getLogger(__name__).warning(
+                    "Ignoring deprecated models[].%s; use provider-level settings instead",
+                    field,
+                )
+
+        if "options" in data:
+            logging.getLogger(__name__).warning(
+                "Ignoring deprecated models[].options; Base selects the provider API"
+            )
 
         # if the context window size is not set explicitly, use default value.
         # Note that it is important to set a correct value; default may not be accurate.
@@ -120,19 +123,6 @@ class ModelConfig(BaseModel):
             "context_window_size", constants.DEFAULT_CONTEXT_WINDOW_SIZE
         )
         return data
-
-    @field_validator("options")
-    @classmethod
-    def validate_options(cls, options: dict) -> dict[str, Any]:
-        """Validate model options which must be dict[str, Any]."""
-        if not isinstance(options, dict):
-            raise checks.InvalidConfigurationError("model options must be dictionary")
-        for key in options:
-            if not isinstance(key, str):
-                raise checks.InvalidConfigurationError(
-                    "key for model option must be string"
-                )
-        return options
 
 
 class TLSConfig(BaseModel):
@@ -409,7 +399,6 @@ class ProviderConfig(BaseModel):
     google_vertex_config: Optional[GoogleVertexConfig] = None
     anthropic_config: Optional[AnthropicConfig] = None
     fake_provider_config: Optional[FakeConfig] = None
-    tls_security_profile: Optional[TLSSecurityProfile] = None
 
     _credentials_path: Optional[str] = PrivateAttr(default=None)
     _credential_hot_reload: bool = PrivateAttr(default=False)
@@ -461,9 +450,11 @@ class ProviderConfig(BaseModel):
             # deployment_name only required when using Azure OpenAI
             self.deployment_name = data.get("deployment_name", None)
             # note: it can be overwritten in azure_config
-        self.tls_security_profile = TLSSecurityProfile(
-            data.get("tlsSecurityProfile", None)
-        )
+        if "tlsSecurityProfile" in data:
+            logging.getLogger(__name__).warning(
+                "Ignoring deprecated llm_providers[].tlsSecurityProfile; "
+                "provider clients use their default TLS policy"
+            )
 
     def set_provider_type(self, data: dict) -> None:
         """Set the provider type."""
@@ -648,6 +639,70 @@ class ProviderConfig(BaseModel):
     def credentials_path(self) -> Optional[str]:
         """Configured provider credential file or mount directory."""
         return self._credentials_path
+
+    @property
+    def credential_hot_reload(self) -> bool:
+        """Whether newly constructed clients should reread mounted credentials."""
+        return self._credential_hot_reload
+
+    def _mounted_secret(
+        self, path: str | None, filename: str, previous: str | None
+    ) -> str | None:
+        if self._credential_hot_reload and path:
+            fresh = checks.read_secret_from_path(path, filename)
+            if fresh is not None:
+                return fresh
+        return previous
+
+    def get_api_key(
+        self,
+        settings: (
+            OpenAIConfig | RHOAIVLLMConfig | RHELAIVLLMConfig | AnthropicConfig | None
+        ),
+    ) -> str | None:
+        """Prefer the provider-specific key, refreshing it when enabled."""
+        if settings:
+            key = self._mounted_secret(
+                settings.credentials_path,
+                constants.API_TOKEN_FILENAME,
+                settings.api_key,
+            )
+            settings.api_key = key
+            if key:
+                return key
+        return self.get_credentials()
+
+    def get_azure_config(self) -> AzureOpenAIConfig | None:
+        """Return Azure settings with fresh mounted credentials when enabled."""
+        azure = self.azure_config
+        if not self._credential_hot_reload or not azure or not azure.credentials_path:
+            return azure
+        path = azure.credentials_path
+        key = self._mounted_secret(path, constants.API_TOKEN_FILENAME, azure.api_key)
+        if key or not os.path.isdir(path):
+            self.azure_config = azure.model_copy(update={"api_key": key})
+            return self.azure_config
+        # Kubernetes switches ..data atomically. Pin its target for the whole read.
+        generation = Path(path) / "..data"
+        try:
+            snapshot = (
+                str(generation.resolve(strict=True))
+                if generation.is_symlink()
+                else path
+            )
+            entra = {
+                field: checks.read_secret_from_path(snapshot, filename)
+                for field, filename in (
+                    ("tenant_id", constants.AZURE_TENANT_ID_FILENAME),
+                    ("client_id", constants.AZURE_CLIENT_ID_FILENAME),
+                    ("client_secret", constants.AZURE_CLIENT_SECRET_FILENAME),
+                )
+            }
+        except (OSError, RuntimeError, UnicodeError):
+            return self.azure_config
+        if all(entra.values()):
+            self.azure_config = azure.model_copy(update={"api_key": key, **entra})
+        return self.azure_config
 
     def get_credentials(self) -> Optional[str]:
         """Return current credentials, re-reading from disk when hot-reload is enabled."""

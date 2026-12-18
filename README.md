@@ -7,10 +7,9 @@ OpenAI](https://azure.microsoft.com/en-us/products/ai-services/openai-service),
 [OpenShift
 AI](https://www.redhat.com/en/technologies/cloud-computing/openshift/openshift-ai),
 [RHEL
-AI](https://www.redhat.com/en/technologies/linux-platforms/enterprise-linux/ai),
-and [Watsonx](https://www.ibm.com/watsonx) are officially supported as
-backends. Other providers, even ones that are not fully supported, can be used
-as well.
+AI](https://www.redhat.com/en/technologies/linux-platforms/enterprise-linux/ai)
+are supported backends. See the [provider configuration spec](.ai/spec/what/llm-providers.md)
+for all supported runtime routes.
 It is also possible to run [InstructLab](https://instructlab.ai/) locally,
 configure model, and connect to it.
 
@@ -26,7 +25,6 @@ configure model, and connect to it.
   - [3. Get API keys](#3-get-api-keys)
     - [OpenAI](#openai)
     - [Azure OpenAI](#azure-openai)
-    - [WatsonX](#watsonx)
     - [OpenShift AI](#openshift-ai)
     - [RHEL AI](#rhel-ai)
     - [Locally running InstructLab](#locally-running-instructlab)
@@ -36,7 +34,6 @@ configure model, and connect to it.
   - [2. Configure LLM providers](#2-configure-llm-providers)
     - [OpenAI provider](#openai-provider)
     - [Azure OpenAI](#azure-openai-1)
-    - [WatsonX](#watsonx-1)
     - [RHEL AI provider](#rhel-ai-provider)
     - [Red Hat OpenShift AI](#red-hat-openshift-ai)
     - [Local *ollama* server](#local-ollama-server)
@@ -94,8 +91,7 @@ configure model, and connect to it.
     - [Conversation history cache implementations](#conversation-history-cache-implementations)
       - [In-memory cache](#in-memory-cache)
       - [Postgres cache](#postgres-cache)
-    - [LLM providers registry](#llm-providers-registry)
-    - [LLM providers interface implementations](#llm-providers-interface-implementations)
+    - [LLM provider routing](#llm-provider-routing)
   - [Sequence diagram](#sequence-diagram)
   - [Token truncation algorithm](#token-truncation-algorithm)
 - [Development workflow](#development-workflow)
@@ -146,10 +142,6 @@ Please look into ([OpenAI api key](https://platform.openai.com/api-keys))
 
 Please look at following articles describing how to retrieve API key or secret from Azure: [Get subscription and tenant IDs in the Azure portal](https://learn.microsoft.com/en-us/azure/azure-portal/get-subscription-tenant-id) and [How to get client id and client secret in Azure Portal](https://azurelessons.com/how-to-get-client-id-and-client-secret-in-azure-portal/). Currently it is possible to use both ways to auth. to Azure OpenAI: by API key or by using secret
 
-### WatsonX
-
-Please look at into [Generating API keys for authentication](https://www.ibm.com/docs/en/watsonx/watsonxdata/1.0.x?topic=started-generating-api-keys)
-
 ### OpenShift AI
 
 (TODO: to be updated)
@@ -188,7 +180,7 @@ Depends on configuration, but usually it is not needed to generate or use API ke
 
 ## 2. Configure LLM providers
 
-   The example configuration file defines providers for OpenAI, Azure OpenAI, Watsonx, OpenShift AI VLLM (RHOAI VLLM), and RHELAI (RHEL AI). Ensure the provider definition points to a file containing a valid API key, and set `default_model` and `default_provider` to reference the selected provider and model.
+   The example configuration file defines providers for OpenAI, Azure OpenAI, OpenShift AI VLLM (RHOAI VLLM), and RHELAI (RHEL AI). Ensure the provider definition points to a file containing a valid API key, and set `default_model` and `default_provider` to reference the selected provider and model.
 
    The example configuration also defines locally running provider InstructLab which is OpenAI-compatible and can use
    several models. Please look at [instructlab pages](https://github.com/instructlab/instructlab/tree/main) for detailed
@@ -253,20 +245,6 @@ Depends on configuration, but usually it is not needed to generate or use API ke
    - `client_id` - containing your Azure application client ID
    - `client_secret` - containing your Azure application client secret
 
-### WatsonX
-
-   Make sure the `project_id` is set up correctly.
-
-  ```yaml
-  - name: my_watsonx
-    type: watsonx
-    url: "https://us-south.ml.cloud.ibm.com"
-    credentials_path: watsonx_api_key.txt
-    project_id: XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX
-    models:
-      - name: <model name>
-  ```
-
 ### RHEL AI provider
 
    It is possible to use RHELAI as a provider too. That provider is OpenAI-compatible
@@ -308,7 +286,7 @@ Depends on configuration, but usually it is not needed to generate or use API ke
    1. Common providers configuration options
 
        - `name`: unique name, can be any proper YAML literal
-       - `type`: provider type: any of `openai`, `azure_openai`, `rhoai_vllm`, `rhelai_vllm`, or `watsonx`
+       - `type`: provider type: see [supported provider types](.ai/spec/what/config.md#llm_providers-fields)
        - `url`: URL to be used to call LLM via REST API
        - `api_key`: path to secret (token) used to call LLM via REST API
        - `models`: list of models configuration (model name + model-specific parameters)
@@ -318,16 +296,12 @@ Depends on configuration, but usually it is not needed to generate or use API ke
             - `Max response tokens` depends on user need and should be in reasonable proportion to context window size. If value is too less then there is a risk of response truncation. If we set it too high then we will reserve too much for response & truncate history/rag context unnecessarily.
             - These are optional setting, if not set; then default will be used (which may be incorrect and may cause truncation & potentially error by exceeding context window).
 
-   2. Specific configuration options for WatsonX
-
-       - `project_id`: as specified on WatsonX AI page
-
-   3. Specific configuration options for Azure OpenAI
+   2. Specific configuration options for Azure OpenAI
 
        - `api_version`: as specified in official documentation, if not set; by default `2024-02-15-preview` is used.
        - `deployment_name`: as specified in AzureAI project settings
 
-   4. Default provider and default model
+   3. Default provider and default model
        - one provider and its model needs to be selected as default. When no
          provider+model is specified in REST API calls, the default provider and model are used:
 
@@ -589,27 +563,14 @@ Depends on configuration, but usually it is not needed to generate or use API ke
 - `ciphers` is list of enabled ciphers. The values are not checked.
 
 Please look into `examples` folder that contains `olsconfig.yaml` with filled-in TLS security profile for the service.
-Additionally the TLS security profile can be set for any configured provider. In this case the `tlsSecurityProfile` needs to be added into the `olsconfig.yaml` file into `llm_providers/{selected_provider}` section. For example:
+Provider-level `tlsSecurityProfile` is deprecated and ignored with a warning.
+`ols_config.tlsSecurityProfile` still configures Service endpoints. Outbound model
+connections continue to verify endpoint certificates.
 
-```
-llm_providers:
-  - name: my_openai
-    type: openai
-    url: "https://api.openai.com/v1"
-    credentials_path: openai_api_key.txt
-    models:
-      - name: model-name-1
-      - name: model-name-2
-    tlsSecurityProfile:
-      type: Custom
-      ciphers:
-          - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
-          - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
-      minTLSVersion: VersionTLS13
-```
-
-[!NOTE]
-The `tlsSecurityProfile` is fully optional. When it is not specified, the LLM call won't be affected by specific SSL/TLS settings.
+Configure the outbound model proxy under `ols_config.proxy_config`. Set
+`proxy_url` and, for a private HTTPS proxy CA, `proxy_ca_cert_path` to the mounted
+PEM file. `no_proxy_hosts` excludes exact model destination hostnames from the
+explicit Service proxy. See the [security spec](.ai/spec/what/security.md).
 
 
 
@@ -1119,19 +1080,17 @@ During a new record insertion the maximum number of entries is checked and when 
 
 
 
-### LLM providers registry
+### LLM provider routing
 
-Manages LLM providers implementations. If a new LLM provider type needs to be added, it is registered by this machinery and its libraries are loaded to be used later.
-
-### LLM providers interface implementations
-
-Currently there exist the following LLM providers implementations:
+Service maps configured provider and model settings into Base. Base selects and
+constructs the provider client. The supported runtime routes are:
 1. OpenAI
 1. Azure OpenAI
 1. RHEL AI
 1. OpenShift AI
-1. WatsonX
-1. Fake provider (to be used by tests and benchmarks)
+1. Direct Anthropic
+1. Vertex AI (Gemini and Claude)
+1. AWS Bedrock
 
 
 ## Sequence diagram

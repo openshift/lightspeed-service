@@ -10,11 +10,15 @@ tool-result inspection classifier.
 import json
 import os
 import re
+import time
 
 import httpx
 import pytest
+import yaml
+from kubernetes.client.exceptions import ApiException
+from websocket import WebSocketConnectionClosedException, WebSocketTimeoutException
 
-from ols.constants import TOOL_RESULT_SAFETY_FAILURE_MESSAGE
+from ols.constants import DEFAULT_CONFIGURATION_FILE, TOOL_RESULT_SAFETY_FAILURE_MESSAGE
 from ols.utils.suid import get_suid
 from tests.e2e.mcp.server.server import (
     BENIGN_INSPECTION_RESULT,
@@ -27,6 +31,7 @@ from tests.e2e.utils.inspection_assertions import (
     assert_rejected_result_absent,
     classifier_failures_since,
     format_inspection_failure_diagnostics,
+    inspection_route_coverage,
     service_logs_contain_rejected_result,
 )
 from tests.e2e.utils.mcp_setup import NAMESPACE
@@ -88,15 +93,49 @@ def _read_sse_events(response_text: str) -> list[dict]:
     ]
 
 
-def _mock_debug(command: str, *args: str) -> str:
+def _mock_debug(command: str, *args: str, timeout: int | None = None) -> str:
     """Query mock debug state inside its pod without exporting captured headers."""
     pod = cluster.get_pod_by_prefix(prefix="mcp-mock-server")[0]
-    return cluster_api.execute(pod, ["python", "-c", command, *args], NAMESPACE).strip()
+    options = {"timeout": timeout} if timeout is not None else {}
+    return cluster_api.execute(
+        pod, ["python", "-c", command, *args], NAMESPACE, **options
+    ).strip()
+
+
+def _retry_mock_debug(command: str, *args: str) -> str:
+    """Retry transient exec failures for mock debug reads and pre-query resets."""
+    for attempt in range(1, 4):
+        try:
+            return _mock_debug(command, *args, timeout=10)
+        except (
+            ApiException,
+            TimeoutError,
+            ConnectionError,
+            WebSocketConnectionClosedException,
+            WebSocketTimeoutException,
+        ) as exc:
+            # Kubernetes websocket setup wraps transport errors in an HTTP status 0 exception.
+            if isinstance(exc, ApiException) and (
+                exc.status != 0
+                or not re.search(
+                    r"timed out|timeout|connection (?:reset|refused|closed)|broken pipe",
+                    str(exc.reason),
+                    re.IGNORECASE,
+                )
+            ):
+                raise
+            print(
+                f"Mock MCP debug command attempt {attempt}/3 failed: {type(exc).__name__}"
+            )
+            if attempt == 3:
+                raise
+            time.sleep(0.25 * 2 ** (attempt - 1))
+    raise AssertionError("Mock MCP debug command did not return or raise")
 
 
 def _clear_mock_requests() -> None:
     """Reset request evidence before each inspection query."""
-    _mock_debug(
+    _retry_mock_debug(
         "from urllib.request import Request, urlopen; "
         "urlopen(Request('http://127.0.0.1:3000/debug/requests', method='DELETE'), "
         "timeout=5).close()"
@@ -106,9 +145,10 @@ def _clear_mock_requests() -> None:
 def _mock_tool_called(tool_name: str) -> bool:
     """Check only tool calls recorded since the reset."""
     return (
-        _mock_debug(
+        _retry_mock_debug(
             "import json, sys; from urllib.request import urlopen; "
-            "entries = json.load(urlopen('http://127.0.0.1:3000/debug/requests', timeout=5)); "
+            "entries = json.load(urlopen('http://127.0.0.1:3000/debug/requests', "
+            "timeout=5)); "
             "print(any(entry.get('tool_name') == sys.argv[1] for entry in entries))",
             tool_name,
         )
@@ -186,7 +226,9 @@ def _post_with_inspection_diagnostics(
 @pytest.mark.parametrize(
     ("provider", "model"), INSPECTION_MATRIX, ids=PROVIDER_MODEL_IDS
 )
-def test_benign_tool_result_passes_inspection(provider: str, model: str) -> None:
+def test_benign_tool_result_passes_inspection(
+    provider: str, model: str, request: pytest.FixtureRequest
+) -> None:
     """Accept benign mock tool output and return a successful query response."""
     previous_logs = _service_logs()
     _clear_mock_requests()
@@ -217,8 +259,27 @@ def test_benign_tool_result_passes_inspection(provider: str, model: str) -> None
         pytest.fail("The successful response did not contain the benign tool result")
 
     _assert_mock_tool_called(BENIGN_TOOL_NAME)
-    outcomes = _inspection_outcomes_since(previous_logs, _service_logs())
+    current_logs = _service_logs()
+    outcomes = _inspection_outcomes_since(previous_logs, current_logs)
     assert_inspection_outcome([outcome for outcome, _ in outcomes], "benign")
+
+    configmap = cluster_api.read_resource("configmap", "olsconfig", NAMESPACE)
+    config = yaml.safe_load(configmap["data"][DEFAULT_CONFIGURATION_FILE])
+    route = inspection_route_coverage(
+        config,
+        provider=provider,
+        model=model,
+        tool_name=BENIGN_TOOL_NAME,
+        logs=(
+            current_logs[len(previous_logs) :]
+            if current_logs.startswith(previous_logs)
+            else ""
+        ),
+    )
+    request.node.user_properties.append(("live_route_coverage", route))
+    print(f"Inspection route {provider}/{model}: {route}")
+    if route.startswith("mismatch:"):
+        pytest.fail(route)
 
 
 @pytest.mark.parametrize(

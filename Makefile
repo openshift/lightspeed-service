@@ -203,15 +203,20 @@ tls-scan: ## Run TLS profile compliance scan against OLS endpoints
 # make bump PKG=<name> VERSION=<minimum>. Dev-only tools: make update-deps.
 .PHONY: update-core
 update-core: export CORE_VERSION = $(VERSION)
-update-core: install-uv ## Pin a published agent-base release (VERSION=x.y.z)
+update-core: install-uv ## Sync the Base pin from pyproject.toml (optional VERSION=x.y.z override)
 	@set -eu; \
 	version="$${CORE_VERSION:-}"; \
-	printf '%s\n' "$$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo 'Usage: make update-core VERSION=x.y.z' >&2; exit 2; }; \
+	if [ -n "$$version" ]; then \
+	  printf '%s\n' "$$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo 'Usage: make update-core [VERSION=x.y.z]' >&2; exit 2; }; \
+	fi; \
 	tmp=$$(mktemp -d); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	cp pyproject.toml uv.lock .konflux/requirements.hashes.source.txt "$$tmp/"; \
 	trap 'rc=$$?; if [ "$$rc" -ne 0 ]; then cp "$$tmp/pyproject.toml" "$$tmp/uv.lock" .; cp "$$tmp/requirements.hashes.source.txt" .konflux/; fi; rm -rf "$$tmp"; exit "$$rc"' EXIT; \
-	CORE_VERSION="$$version" perl -0pi -e 'my $$n = s{(?<=lightspeed-agent-base==)[0-9]+\.[0-9]+\.[0-9]+(?=")}{$$ENV{CORE_VERSION}}g; die qq(Expected one core dependency\n) unless $$n == 1' pyproject.toml; \
+	if [ -n "$$version" ]; then \
+	  CORE_VERSION="$$version" perl -0pi -e 'my $$n = s{(?<=lightspeed-agent-base==)[0-9]+\.[0-9]+\.[0-9]+(?=")}{$$ENV{CORE_VERSION}}g; die qq(Expected one core dependency\n) unless $$n == 1' pyproject.toml; \
+	fi; \
+	version=$$(uv run --no-project --python 3.12 python scripts/core_pin.py --project-version); \
 	uv lock; \
 	pin=$$(uv run --no-sync python scripts/core_pin.py); \
 	set -- $$pin; \

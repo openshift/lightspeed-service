@@ -71,7 +71,7 @@ The service is being rebranded to "Red Hat OpenShift Intelligent Assistant."
 
 11. The service supports the following LLM provider types: OpenAI, Azure
     OpenAI (including Entra ID / service-principal authentication),
-    WatsonX, RHOAI vLLM, RHEL AI vLLM, Google Vertex (Gemini),
+    RHOAI vLLM, RHEL AI vLLM, Google Vertex (Gemini),
     Google Vertex (Anthropic/Claude), Anthropic (direct API), and
     AWS Bedrock. The administrator
     configures providers and models via `llm_providers` in the

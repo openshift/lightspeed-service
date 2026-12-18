@@ -28,16 +28,7 @@ normalize_names() {
 # --- Extract runtime packages from uv.lock ---
 log "Exporting runtime dependencies from uv.lock"
 UV_REQUIREMENTS=$(uv export --locked --no-dev --no-editable --no-header --no-annotate --format requirements.txt)
-# Base must be prefetched from the exact sdist pinned in uv.lock.
-BASE_PIN=$(uv run --no-sync python scripts/core_pin.py)
-read -r _ BASE_HASH BASE_FILE <<< "$BASE_PIN"
-BASE_VERSION=${BASE_FILE#lightspeed_agent_base-}
-BASE_VERSION=${BASE_VERSION%.tar.gz}
-BASE_SOURCE=$(awk '/^lightspeed-agent-base==/ { in_pin=1 } in_pin { sub(/ *\\$/, ""); for(i=1;i<=NF;i++) print $i; if ($0 !~ /^ / && NF>1) in_pin=0; else if ($1 ~ /^--hash=/) in_pin=0 }' "$SOURCE_HASH_FILE" | paste -sd ' ' -)
-if [[ "$BASE_SOURCE" != "lightspeed-agent-base==$BASE_VERSION --hash=$BASE_HASH" ]]; then
-    echo "ERROR: Hermeto Base sdist pin differs from uv.lock." >&2
-    exit 1
-fi
+uv run --locked python scripts/core_pin.py --verify
 UV_RUNTIME=$(grep -E '^[a-zA-Z0-9]' <<< "$UV_REQUIREMENTS" | normalize_names)
 UV_COUNT=$(echo "$UV_RUNTIME" | wc -l | tr -d ' ')
 

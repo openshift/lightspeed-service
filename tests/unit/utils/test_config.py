@@ -121,39 +121,6 @@ llm_providers:
     )
 
 
-def test_invalid_config_invalid_model_url():
-    """Check handling invalid configuration containing invalid model URL."""
-    check_expected_exception(
-        """
----
-llm_providers:
-  - name: p1
-    type: openai
-    url: 'http://url1'
-    models:
-      - name: m1
-        url: 'this-is-not-valid-url'
-      - name: m2
-        url: 'https://murl2'
-  - name: p2
-    type: openai
-    url: 'https://url2'
-    models:
-      - name: m1
-        url: 'http://murl1'
-      - name: m2
-        url: 'http://murl2'
-ols_config:
-  conversation_cache:
-    type: memory
-    memory:
-      max_entries: 1000
-""",
-        ValidationError,
-        "Input should be a valid URL, relative URL without a base",
-    )
-
-
 def test_invalid_config_invalid_provider_url():
     """Check handling invalid configuration containing invalid provider URL."""
     check_expected_exception(
@@ -397,28 +364,6 @@ llm_providers:
     type: openai
     url: 'http://url1'
     credentials_path: no_such_file
-ols_config:
-  conversation_cache:
-    type: memory
-    memory:
-      max_entries: 1000
-""",
-        FileNotFoundError,
-        "No such file or directory: 'no_such_file'",
-    )
-
-    check_expected_exception(
-        """
----
-llm_providers:
-  - name: p1
-    type: openai
-    url: 'http://url1'
-    credentials_path: tests/config/secret/apitoken
-    models:
-      - name: m1
-        url: 'https://murl1'
-        credentials_path: no_such_file
 ols_config:
   conversation_cache:
     type: memory

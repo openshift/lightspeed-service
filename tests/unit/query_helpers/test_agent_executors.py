@@ -1,9 +1,10 @@
 """Tests for the OLS-to-Base executor configuration."""
 
 import pytest
+from lightspeed_agent_core.providers.model_config import ResolvedModelFamily
 
-from ols.app.models.config import ProviderConfig
-from ols.src.llms.agent_executors import _bedrock_family
+from ols.app.models.config import ProviderConfig, ProxyConfig
+from ols.src.llms.agent_executors import _bedrock_family, _proxy_routing
 
 
 @pytest.mark.parametrize(
@@ -71,3 +72,37 @@ def test_bedrock_route_preserves_iam_and_role():
     assert family.credentials.secret_access_key == iam_value
     assert family.credentials.role_arn == "test-role"
     assert "test-secret" not in repr(family)
+
+
+@pytest.mark.parametrize(
+    ("provider_type", "url", "bypass", "expected"),
+    [
+        ("openai", None, ["api.openai.com"], False),
+        ("openai", None, ["vllm.internal"], True),
+        ("rhoai_vllm", "https://vllm.internal/v1", ["VLLM.INTERNAL"], False),
+        ("rhoai_vllm", "https://vllm.internal.example/v1", ["vllm.internal"], True),
+        ("anthropic", "https://gateway.example/v1", ["gateway.example"], False),
+    ],
+)
+def test_proxy_routing_respects_selected_model_endpoint(
+    provider_type, url, bypass, expected
+):
+    """Pass proxy URL and CA only for routes not on the host bypass list."""
+    family = ResolvedModelFamily(
+        name="openai", hosting="openai", expected_envs=(), base_url=url
+    )
+    proxy = ProxyConfig(
+        {
+            "proxy_url": "https://proxy.example:3129",
+            "proxy_ca_cert_path": "/ca.pem",
+            "no_proxy_hosts": bypass,
+        }
+    )
+    routing = _proxy_routing(proxy, provider_type, family)
+    if expected:
+        assert routing.proxy_url == proxy.proxy_url
+        assert str(routing.proxy_ca_cert_path) == "/ca.pem"
+    else:
+        assert routing is None
+    proxy.proxy_url = None
+    assert _proxy_routing(proxy, provider_type, family) is None

@@ -6,7 +6,7 @@ Read this when adding new configuration fields, new config classes, or modifying
 
 - All config classes use Pydantic `BaseModel`
 - `models[].parameters.temperature` is optional, finite, and non-negative. When absent, OLS
-  does not set a sampling temperature. `temperature_supported` is no longer accepted.
+  does not set a sampling temperature. Deprecated `temperature_supported` is ignored with a warning.
 - Config is loaded from YAML via `ProviderConfig(data_dict)` and similar constructors — not from keyword args directly
 - Validation errors must raise `checks.InvalidConfigurationError`, not Pydantic's built-in errors
 - `extra="forbid"` is used on provider-specific configs — unknown fields cause a hard error
