@@ -66,7 +66,7 @@ The service exposes Prometheus metrics, records conversation transcripts and use
 
 14. The service must optionally record conversation transcripts as JSON files in a configurable directory.
 
-15. Include `metadata.mode` only if the client sent `mode` on this request. Copy the supplied value exactly. Never infer it from a previous turn or the model’s response.
+15. Today, OLS records `ask` when the client omits `mode`. [PLANNED: OLS-5221] Include `metadata.mode` only if the client sent `mode` on this request. Copy the supplied value exactly. Never infer it from a previous turn or the model’s response.
 
     Each transcript file must contain: metadata (provider, model, user ID, conversation ID, ISO 8601 timestamp), the redacted user query, the LLM response, RAG chunks (as dicts), a truncation flag, merged tool calls and results, and attachments.
 

@@ -74,7 +74,9 @@ solely on general knowledge.
 
 ### Execution limit
 
-Use 40 graph steps by default. If `ols_config.max_iterations` is set, pass
+The current defaults are 15 graph steps for ASK and 40 for troubleshooting.
+
+[PLANNED: OLS-5221] Use 40 graph steps by default. If `ols_config.max_iterations` is set, pass
 `max(40, ols_config.max_iterations)` as `max_turns` to Base. This counts graph
 steps, including steps without tool calls. Base owns the loop and finalization.
 

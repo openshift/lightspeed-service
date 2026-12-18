@@ -2,7 +2,7 @@
 
 ## Chat behavior
 
-General questions, cluster assessments and troubleshooting share one
+[PLANNED: OLS-5221] General questions, cluster assessments and troubleshooting share one
 [system prompt](prompts.md). The model uses the current message and chat
 history to decide whether it needs live cluster data. OLS makes no separate
 classification call. Users can change topics within the same conversation.
@@ -37,11 +37,10 @@ See [Query pipeline](../how/query-pipeline.md) for the implementation and [Conve
 
 ## Troubleshooting scenarios
 
-The `cluster_scenario` tests require `oc` access to a live OpenShift cluster.
+[PLANNED] The `cluster_scenario` tests will require `oc` access to a live OpenShift cluster.
 Each test creates a cluster problem, sends a query, checks for HTTP 200 and
 a nonempty response with relevant keywords, then cleans up the cluster.
-See `tests/e2e/test_troubleshooting_scenarios.py` and
-`eval/troubleshooting/scenarios/`. LLM grading with `lightspeed-eval` is planned.
+LLM grading with `lightspeed-eval` is planned.
 
 ## Planned Changes
 

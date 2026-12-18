@@ -103,7 +103,8 @@ The service is being rebranded to "Red Hat OpenShift Intelligent Assistant."
 
 16. When MCP tools are configured, the LLM may request tool calls during
     query processing. The service executes tool calls against MCP servers
-    and feeds results back to the LLM in an iterative loop. The maximum
+    and feeds results back to the LLM in an iterative loop.
+    [PLANNED: OLS-5221] The maximum
     number of graph steps defaults to 40. Administrators can raise this
     limit with `ols_config.max_iterations`. See [execution limits](tools.md#execution-limit).
 
@@ -271,7 +272,7 @@ All configuration is read from `olsconfig.yaml` (path overridden via the
 | `ols_config.user_data_collection` | Feedback and transcript collection toggles and storage paths |
 | `ols_config.logging_config` | Log levels for app, libraries, and uvicorn; metric log suppression |
 | `ols_config.system_prompt_path` | Path to custom system prompt file |
-| `ols_config.max_iterations` | Raise the graph-step limit above 40 |
+| `ols_config.max_iterations` | [PLANNED: OLS-5221] Raise the graph-step limit above 40 |
 | `ols_config.history_compression_enabled` | Enable/disable history summarization (default: true) |
 | `ols_config.proxy_config` | HTTP/HTTPS proxy and no-proxy settings |
 | `ols_config.tool_filtering` | Tool filtering via hybrid RAG (embed model, alpha, top_k, threshold) |

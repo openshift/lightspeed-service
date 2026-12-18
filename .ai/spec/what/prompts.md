@@ -1,6 +1,8 @@
 # Prompts
 
-The text below defines the default instructions for [chat](query-processing.md#chat-behavior).
+Today, `mode` selects the default prompt for ASK or troubleshooting.
+
+[PLANNED: OLS-5221] The text below defines the default instructions for [chat](query-processing.md#chat-behavior).
 Use the same blocks for first messages and follow-ups. The model decides
 which instructions apply.
 
@@ -120,9 +122,10 @@ Apply these steps only when an investigation needs metrics.
 
 ### Tool safety
 
-Append both blocks whenever tool calling is enabled, including with a
-custom base prompt or when tool-result inspection is disabled. Keep the
-safety requirement tracked by OLS-3928.
+Append `TOOL_DATA_TRUST_INSTRUCTION` whenever tool calling is enabled,
+including with a custom base prompt or when tool-result inspection is disabled.
+
+[PLANNED: OLS-3928] Also append `TOOL_SAFETY_INSTRUCTION` under the same conditions.
 
 ### TOOL_SAFETY_INSTRUCTION
 
@@ -192,7 +195,7 @@ Use the first nonempty base prompt in this order.
 2. The product-specific file at `ols_config.system_prompt_path`, loaded into
    `ols_config.system_prompt` at startup. This supports other products such
    as OpenStack Lightspeed.
-3. The unified default `QUERY_SYSTEM_INSTRUCTION`.
+3. [PLANNED: OLS-5221] The unified default `QUERY_SYSTEM_INSTRUCTION`.
 
 Overrides replace only the base prompt. Keep all applicable instructions below.
 

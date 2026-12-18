@@ -708,7 +708,9 @@ YAML attachments containing `kind` and `metadata.name` fields are treated as nam
 
 ## Compatibility with older query clients
 
-Both `/v1/query` and `/v1/streaming_query` accept the optional legacy field
+Today, OpenAPI lists `mode`. It defaults to `ask` and selects the prompt and execution limit.
+
+[PLANNED: OLS-5221] Both `/v1/query` and `/v1/streaming_query` accept the optional legacy field
 `mode` at runtime. Omit it from the public OpenAPI request schema and
 examples, including the list of required fields.
 
