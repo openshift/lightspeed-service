@@ -66,7 +66,9 @@ The service exposes Prometheus metrics, records conversation transcripts and use
 
 14. The service must optionally record conversation transcripts as JSON files in a configurable directory.
 
-15. Each transcript file must contain: metadata (provider, model, user ID, conversation ID, query mode, ISO 8601 timestamp), the redacted user query, the LLM response, RAG chunks (as dicts), a truncation flag, merged tool calls and results, and attachments.
+15. Today, OLS records `ask` when the client omits `mode`. [PLANNED: OLS-5221] Include `metadata.mode` only if the client sent `mode` on this request. Copy the supplied value exactly. Never infer it from a previous turn or the model’s response.
+
+    Each transcript file must contain: metadata (provider, model, user ID, conversation ID, ISO 8601 timestamp), the redacted user query, the LLM response, RAG chunks (as dicts), a truncation flag, merged tool calls and results, and attachments.
 
 16. Transcripts are organized under `{transcripts_storage}/{user_id}/{conversation_id}/{suid}.json`. The user directory is the user ID as-is, except when it cannot serve as a single filesystem path component: its UTF-8 encoding exceeds 255 bytes, path normalization would rewrite it (e.g. `.` or `..`), it contains `/`, or it starts with the reserved `sha256-` prefix; such IDs are replaced by the directory `sha256-<hex SHA-256 digest of the user ID>`, which is deterministic and keeps transcripts associated with the original user ID.
 

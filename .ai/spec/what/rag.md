@@ -13,7 +13,11 @@ The RAG subsystem augments LLM responses with relevant documentation. OpenShift 
 7. When the dedicated docs MCP is configured, `search` is reserved for RHOKP. Generic MCP tools with that name must be omitted from the request's tool list to avoid duplicate tool names; other generic MCP tools remain available.
 8. RHOKP results may identify source URLs as `online_source_url`. OLS must provide a `docs_url` alias to the LLM so the existing citation prompt contract remains valid, and must include source URLs and titles in the API's referenced-document metadata.
 9. If an RHOKP search invocation fails after initialization, OLS must return a structured tool error. Product/version filters must not be omitted to recover from the failure.
-10. When the docs MCP is configured, tool calling is enabled even if no generic MCP servers are configured. Ask-mode prompt guidance directs the LLM to ground relevant answers on retrieved passages; the BYOK variant prioritizes relevant customer context and uses product docs as supplementary information.
+10. Configuring the docs MCP enables tool calling even without generic MCP servers.
+    For general product questions, require documentation search. During a live
+    investigation, search only when product guidance is needed. With BYOK,
+    use relevant customer context first and search only for missing product
+    details. See [prompt instructions](prompts.md).
 
 ## Behavioral Rules — BYOK Retrieval (Customer Content)
 
