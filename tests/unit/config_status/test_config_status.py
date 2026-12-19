@@ -18,7 +18,6 @@ from ols.app.models.config import (
     QueryFilter,
     ReferenceContent,
     ReferenceContentIndex,
-    TLSSecurityProfile,
     UserDataCollection,
 )
 from ols.src.config_status import (
@@ -66,7 +65,6 @@ class TestConfigStatus:
             rag_indexes=[],
             query_redactor_enabled=False,
             query_filter_count=0,
-            providers_with_tls_config=[],
             mcp_servers={},
             quota_management_enabled=False,
             token_history_enabled=False,
@@ -133,17 +131,6 @@ class TestExtractConfigStatus:
 
         assert status.mcp_servers == {"test_server": "http"}
 
-    def test_extract_config_status_with_provider_tls_config(self):
-        """Test extracting config status with provider TLS security profile."""
-        config = create_minimal_config()
-        provider = config.llm_providers.providers["test_provider"]
-        provider.tls_security_profile = TLSSecurityProfile()
-        provider.tls_security_profile.profile_type = "Custom"
-
-        status = extract_config_status(config)
-
-        assert status.providers_with_tls_config == ["test_provider"]
-
     def test_extract_config_status_with_multiple_providers(self):
         """Test extracting config status with multiple providers and models."""
         config = create_minimal_config()
@@ -187,7 +174,6 @@ class TestStoreConfigStatus:
             rag_indexes=["ocp-docs-4_17", "user-docs-v1"],
             query_redactor_enabled=True,
             query_filter_count=1,
-            providers_with_tls_config=["my_openai"],
             mcp_servers={"openshift": "http"},
             quota_management_enabled=False,
             token_history_enabled=False,
@@ -223,7 +209,6 @@ class TestStoreConfigStatus:
             rag_indexes=[],
             query_redactor_enabled=False,
             query_filter_count=0,
-            providers_with_tls_config=[],
             mcp_servers={},
             quota_management_enabled=False,
             token_history_enabled=False,

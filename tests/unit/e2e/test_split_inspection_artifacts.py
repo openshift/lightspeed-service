@@ -1,5 +1,6 @@
 """Unit tests for per-provider splitting of inspection artifacts."""
 
+import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -237,3 +238,59 @@ def test_split_podlogs_copies_full_log_when_no_markers_match(
 def test_main_without_junit_report_is_not_an_error(tmp_path: Path) -> None:
     """Exit cleanly when the suite produced no report (startup failures)."""
     assert splitter.main(str(tmp_path), SUITE_ID) == 0
+
+
+def test_route_summary_distinguishes_fallback_skip_failure_and_no_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A passing vLLM-labeled case routed to OpenAI does not earn live coverage."""
+    monkeypatch.setenv(
+        "INSPECTION_E2E_MATRIX",
+        "rhoai_vllm=gpt-4.1-mini,rhelai_vllm=gpt-4.1-mini,openai=gpt-6-luna,azure_openai=gpt-6-luna",
+    )
+    report = tmp_path / f"junit_e2e_{SUITE_ID}.xml"
+    root = ET.Element("testsuite")
+    for lane, value in (
+        (
+            "rhoai_vllm--gpt-4.1-mini",
+            "unverified: effective origin https://api.openai.com",
+        ),
+        ("openai--gpt-6-luna", "observed: model HTTP origin https://api.openai.com"),
+        ("azure_openai--gpt-6-luna", "mismatch: model HTTP origin differs"),
+    ):
+        case = ET.SubElement(
+            root, "testcase", name=f"test_benign_tool_result_passes_inspection[{lane}]"
+        )
+        props = ET.SubElement(case, "properties")
+        ET.SubElement(props, "property", name="live_route_coverage", value=value)
+        if lane.startswith("azure"):
+            ET.SubElement(case, "failure")
+    ET.ElementTree(root).write(report, encoding="utf-8")
+    output = tmp_path / "coverage.json"
+    splitter.write_route_summary(report, output)
+    rows = {
+        row["provider"]: row for row in json.loads(output.read_text(encoding="utf-8"))
+    }
+    assert {provider: row["status"] for provider, row in rows.items()} == {
+        "rhoai_vllm": "unverified",
+        "rhelai_vllm": "unverified",
+        "openai": "observed",
+        "azure_openai": "mismatch",
+    }
+    assert "api.openai.com" in rows["rhoai_vllm"]["reason"]
+    assert "setup blocked" in rows["rhelai_vllm"]["reason"]
+
+
+def test_route_summary_marks_missing_report_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Startup or credential failures cannot silently omit requested lanes."""
+    monkeypatch.delenv("INSPECTION_E2E_MATRIX", raising=False)
+    assert splitter.main(str(tmp_path), SUITE_ID) == 0
+    rows = json.loads(
+        (tmp_path / f"{SUITE_ID}-route-coverage.json").read_text(encoding="utf-8")
+    )
+    assert [(row["provider"], row["model"]) for row in rows] == list(
+        DEFAULT_INSPECTION_MATRIX
+    )
+    assert {row["status"] for row in rows} == {"unverified"}

@@ -10,6 +10,18 @@ import pytest
 from tests.e2e.utils import openshift_client
 
 
+def test_websocket_connection_uses_scoped_exec_timeout() -> None:
+    """Override the handshake timeout only within the exec scope."""
+    socket = openshift_client.BoundedWebSocket()
+    with patch.object(openshift_client.WebSocket, "connect") as connect:
+        with openshift_client.websocket_timeout(10):
+            socket.connect("wss://example.test/exec")
+        connect.assert_called_once_with("wss://example.test/exec", timeout=10)
+        connect.reset_mock()
+        socket.connect("wss://example.test/exec")
+        connect.assert_called_once_with("wss://example.test/exec", timeout=120)
+
+
 @pytest.mark.parametrize("in_cluster", [False, True])
 def test_get_client_loads_credentials_lazily(
     monkeypatch: pytest.MonkeyPatch, in_cluster: bool

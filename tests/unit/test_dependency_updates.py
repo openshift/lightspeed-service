@@ -3,6 +3,8 @@
 import argparse
 import importlib.util
 import os
+import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,8 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
@@ -949,3 +953,111 @@ class ForkedUvIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize(
+    "source, valid",
+    [
+        ("lightspeed-agent-base==1.2.3 --hash=sha256:abc", True),
+        ("lightspeed-agent-base==1.2.3 \\\n    --hash=sha256:abc", True),
+        (
+            "lightspeed-agent-base==1.2.3 \\\n    --hash=sha256:abc \\\n    --hash=sha256:def",
+            False,
+        ),
+        (
+            "lightspeed-agent-base==1.2.3 --hash=sha256:abc\n"
+            "lightspeed-agent-base==1.2.3 --hash=sha256:abc",
+            False,
+        ),
+        ("lightspeed-agent-base==1.2.4 --hash=sha256:abc", False),
+        ("lightspeed-agent-base==1.2.3 --hash=sha256:def", False),
+    ],
+)
+def test_verify_base_source_pin(tmp_path, source, valid):
+    """Check the full logical Base pin, not just its first hash."""
+    verify = runpy.run_path(str(ROOT / "scripts/core_pin.py"))["verify_source_pin"]
+    source_file = tmp_path / "requirements.txt"
+    source_file.write_text(source + "\n")
+    if valid:
+        verify(source_file, "1.2.3", "sha256:abc")
+    else:
+        with pytest.raises(SystemExit, match="exactly one Base sdist pin"):
+            verify(source_file, "1.2.3", "sha256:abc")
+
+
+@pytest.mark.parametrize("trigger", ["pull-request", "push"])
+@pytest.mark.parametrize(
+    ("package", "missing", "single_object"),
+    [
+        ({"type": "generic", "path": "."}, "artifacts.lock.yaml", False),
+        ({"type": "rpm", "path": ".konflux"}, ".konflux/rpms.lock.yaml", False),
+        ({"type": "pip", "requirements_files": ["deps.txt"]}, "deps.txt", True),
+        (
+            {"type": "pip", "requirements_build_files": ["build.txt"]},
+            "build.txt",
+            False,
+        ),
+    ],
+)
+def test_verify_prefetch_requires_manifest(
+    tmp_path, trigger, single_object, package, missing
+):
+    """Report the pipeline and missing manifest for each supported input."""
+    import json
+
+    verify = runpy.run_path(str(ROOT / "scripts/core_pin.py"))["verify_prefetch_inputs"]
+    (tmp_path / ".tekton").mkdir()
+    required = [
+        f".konflux/requirements.hashes.{kind}.txt" for kind in ("wheel", "source")
+    ]
+    (tmp_path / ".konflux").mkdir()
+    for path in required:
+        (tmp_path / path).touch()
+    for name in ("pull-request", "push"):
+        pip = {"type": "pip", "requirements_files": required.copy()}
+        if name == trigger and single_object:
+            value = {
+                **package,
+                "requirements_files": package.get("requirements_files", []) + required,
+            }
+        else:
+            value = [pip, package] if name == trigger else [pip]
+        params = [{"name": "prefetch-input", "value": json.dumps(value)}]
+        (tmp_path / f".tekton/lightspeed-service-{name}.yaml").write_text(
+            json.dumps({"spec": {"params": params}})
+        )
+    with pytest.raises(
+        SystemExit, match=rf"{trigger}\.yaml: missing .*{re.escape(missing)}"
+    ):
+        verify(tmp_path)
+    manifest = tmp_path / missing
+    manifest.parent.mkdir(exist_ok=True)
+    manifest.touch()
+    verify(tmp_path)
+
+
+@pytest.mark.parametrize("trigger", ["pull-request", "push"])
+@pytest.mark.parametrize("kind", ["wheel", "source"])
+def test_verify_prefetch_requires_each_runtime_manifest(tmp_path, trigger, kind):
+    """Reject a missing pipeline entry even when the manifest exists on disk."""
+    import json
+
+    verify = runpy.run_path(str(ROOT / "scripts/core_pin.py"))["verify_prefetch_inputs"]
+    (tmp_path / ".tekton").mkdir()
+    (tmp_path / ".konflux").mkdir()
+    required = [
+        f".konflux/requirements.hashes.{item}.txt" for item in ("wheel", "source")
+    ]
+    for path in required:
+        (tmp_path / path).touch()
+    missing = f".konflux/requirements.hashes.{kind}.txt"
+    for name in ("pull-request", "push"):
+        paths = [path for path in required if name != trigger or path != missing]
+        value = json.dumps({"type": "pip", "requirements_files": paths})
+        (tmp_path / f".tekton/lightspeed-service-{name}.yaml").write_text(
+            json.dumps(
+                {"spec": {"params": [{"name": "prefetch-input", "value": value}]}}
+            )
+        )
+    with pytest.raises(SystemExit, match=rf"{trigger}\.yaml: .*{re.escape(missing)}"):
+        verify(tmp_path)

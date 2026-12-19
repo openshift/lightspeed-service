@@ -1,6 +1,9 @@
 """Provide authenticated OpenShift API access for cluster tests."""
 
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from typing import Any
 
@@ -10,6 +13,17 @@ from openshift.dynamic import DynamicClient
 from websocket import WebSocket
 
 REQUEST_TIMEOUT = 120
+_WEBSOCKET_TIMEOUT = ContextVar("websocket_timeout", default=REQUEST_TIMEOUT)
+
+
+@contextmanager
+def websocket_timeout(timeout: int) -> Iterator[None]:
+    """Apply the exec timeout to the Kubernetes client's WebSocket handshake."""
+    token = _WEBSOCKET_TIMEOUT.set(timeout)
+    try:
+        yield
+    finally:
+        _WEBSOCKET_TIMEOUT.reset(token)
 
 
 class BoundedWebSocket(WebSocket):
@@ -17,7 +31,7 @@ class BoundedWebSocket(WebSocket):
 
     def connect(self, url: str, **options: Any) -> None:
         """Bound connection setup without changing process-wide socket defaults."""
-        options.setdefault("timeout", REQUEST_TIMEOUT)
+        options.setdefault("timeout", _WEBSOCKET_TIMEOUT.get())
         super().connect(url, **options)
 
 
