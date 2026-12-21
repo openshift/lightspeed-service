@@ -60,6 +60,7 @@ class AppConfig:
         self._tools_approval: Optional[config_model.ToolsApprovalConfig] = None
         self.executor_scratch_dir: Path | None = None
         self.agent_executors: dict[tuple[str, str], "AgentExecutor"] = {}
+        self.agent_executor_models: dict[tuple[str, str], str] = {}
         self.agent_executor_factories: dict[
             tuple[str, str], Callable[[], AgentExecutor]
         ] = {}
@@ -71,6 +72,15 @@ class AppConfig:
         if factory is not None:
             return factory()
         return self.agent_executors[route]
+
+    def get_resolved_model(self, route: tuple[str, str]) -> str:
+        """Get the model the executor resolves for the route.
+
+        Azure deployment names and Bedrock model prefixes can differ from the
+        configured route key; fall back to the key when no executor recorded a
+        resolved model.
+        """
+        return self.agent_executor_models.get(route, route[1])
 
     @property
     def llm_config(self) -> config_model.LLMProviders:

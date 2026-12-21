@@ -8,6 +8,10 @@ import pytest
 from langchain_core.globals import get_debug, set_debug
 from langchain_core.messages import AIMessage, HumanMessage
 from lightspeed_agent_core.execution_types import RagChunk, ResultEvent
+from lightspeed_agent_core.telemetry import tracing
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from ols import config
 from ols.app.models.config import (
@@ -289,13 +293,22 @@ def test_get_max_iterations_config_override_below_default():
 def test_batch_request_keeps_cached_history_separate(monkeypatch):
     """Send prior turns separately and carry changed history back to the endpoint."""
     summarizer = DocsSummarizer()
-    batch_query = AsyncMock(
-        return_value=ResultEvent(
-            text="answer",
-            compacted_history=[("summary", "")],
-            used_rag=[RagChunk("trimmed text", "https://example.com/used", "Used")],
-        )
-    )
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    tracer = provider.get_tracer("test")
+    monkeypatch.setattr(tracing, "get_tracer", lambda: tracer)
+
+    async def complete(**_kwargs: object) -> ResultEvent:
+        with tracer.start_as_current_span("chat"):
+            return ResultEvent(
+                text="answer",
+                input_tokens=8,
+                compacted_history=[("summary", "")],
+                used_rag=[RagChunk("trimmed text", "https://example.com/used", "Used")],
+            )
+
+    batch_query = AsyncMock(side_effect=complete)
     monkeypatch.setattr(
         config,
         "agent_executors",
@@ -335,6 +348,15 @@ def test_batch_request_keeps_cached_history_separate(monkeypatch):
     ]
     assert "trimmed text" not in request.system_prompt
     assert [chunk.text for chunk in answer.rag_chunks] == ["trimmed text"]
+    child, invocation = exporter.get_finished_spans()
+    assert child.parent == invocation.context
+    assert invocation.name == "invoke_agent"
+    assert invocation.attributes == {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.request.model": summarizer.model,
+        "gen_ai.conversation.id": "conversation",
+        "gen_ai.usage.input_tokens": 8,
+    }
 
 
 @pytest.mark.parametrize(

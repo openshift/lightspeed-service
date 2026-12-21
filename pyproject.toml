@@ -126,7 +126,7 @@ dependencies = [
     "aiostream>=0.7.0",
     "httpx>=0.28.0",
     "fastapi>=0.115.6",
-    "lightspeed-agent-base==0.1.4",
+    "lightspeed-agent-base==0.1.5",
     "langchain-ibm>=0.3.2",
     "llama-index>=0.12.25",
     "llama-index-core>=0.12.44",
