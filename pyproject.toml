@@ -185,15 +185,8 @@ Issues = "https://github.com/openshift/lightspeed-service/issues"
 
 [project.optional-dependencies]
 evaluation = [
-    "scikit-learn>=1.6.1",
-    "pandas>=2.1.4",
     "matplotlib>=3.10.0,<3.11",
-    "ragas>=0.3.0",
-    "datasets>=3.0.0",
-    "tqdm>=4.67.1",
-]
-lseval = [
-    "lightspeed-evaluation @ git+https://github.com/lightspeed-core/lightspeed-evaluation.git@v0.4.0",
+    "pandas>=2.1.4",
 ]
 
 [tool.hatch.build.targets.wheel]
