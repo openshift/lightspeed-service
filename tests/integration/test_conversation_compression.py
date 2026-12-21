@@ -19,8 +19,10 @@ from ols.utils import suid
 
 
 @pytest.mark.parametrize("endpoint", ["/v1/query", "/v1/streaming_query"])
-@pytest.mark.parametrize("compact", [True, False])
-def test_persist_selected_history(endpoint, compact, monkeypatch):
+@pytest.mark.parametrize(
+    "compact, truncated", [(True, False), (False, False), (False, True)]
+)
+def test_persist_selected_history(endpoint, compact, truncated, monkeypatch):
     """Replace only changed prior turns, then append the current turn once."""
     config.reload_from_yaml_file("tests/config/config_for_compression_tests.yaml")
     from ols.app.main import app  # pylint: disable=import-outside-toplevel
@@ -41,10 +43,11 @@ def test_persist_selected_history(endpoint, compact, monkeypatch):
 
     async def batch_query(*, request, on_event=None):
         assert request.prompt == "current question"
-        assert request.history == (("old question", "old answer"),)
+        assert request.history == [("old question", "old answer")]
         return ResultEvent(
             text="answer",
-            compacted_history=((("summary", ""),) if compact else request.history),
+            compacted_history=[("summary", "")] if compact else None,
+            truncated_history=[] if truncated else None,
         )
 
     async def streaming_query(*, request):
@@ -76,11 +79,12 @@ def test_persist_selected_history(endpoint, compact, monkeypatch):
     assert response.status_code == 200
     if endpoint == "/v1/streaming_query":
         events = [
-            json.loads(line.removeprefix("data: "))["event"]
+            json.loads(line.removeprefix("data: "))
             for line in response.text.splitlines()
             if line.startswith("data: ")
         ]
-        assert events == [
+        assert events[-1]["data"]["truncated"] is truncated
+        assert [event["event"] for event in events] == [
             "start",
             *(
                 ["history_compression_start", "history_compression_end"]
@@ -92,6 +96,7 @@ def test_persist_selected_history(endpoint, compact, monkeypatch):
         ]
     else:
         assert response.json()["response"] == "answer"
+        assert response.json()["truncated"] is truncated
     entries = cache.get(owner, conversation)
     assert [(entry.query.content, entry.response.content) for entry in entries] == [
         ("summary", "") if compact else ("old question", "old answer"),

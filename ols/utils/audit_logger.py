@@ -201,20 +201,17 @@ class AuditLogger:
     def request_completed(
         self,
         *,
-        total_turns: int,
         total_input_tokens: int,
         total_output_tokens: int,
         referenced_documents: list[str],
     ) -> None:
         """Set completion attributes on request.lifecycle span."""
         self._set_span_attrs(
-            total_turns=total_turns,
             total_input_tokens=total_input_tokens,
             total_output_tokens=total_output_tokens,
         )
         self._add_span_event(
             "request.completed",
-            total_turns=total_turns,
             total_input_tokens=total_input_tokens,
             total_output_tokens=total_output_tokens,
             referenced_documents=referenced_documents,

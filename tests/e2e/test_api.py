@@ -6,6 +6,7 @@
 
 import json
 import re
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -431,13 +432,14 @@ def test_user_data_collection():
 @pytest.mark.cluster
 def test_http_header_redaction():
     """Test that sensitive HTTP headers are redacted from the logs."""
-    for header in sorted(HTTP_REQUEST_HEADERS_TO_REDACT):
+    probes = {header: uuid4().hex for header in sorted(HTTP_REQUEST_HEADERS_TO_REDACT)}
+    for header, probe in probes.items():
         endpoint = "/liveness"
         with metrics_utils.RestAPICallCounterChecker(pytest.metrics_client, endpoint):
             try:
                 response = pytest.client.get(
                     endpoint,
-                    headers={header: "some_value"},
+                    headers={header: "some_value", "X-Test-Request-ID": probe},
                     timeout=LIVENESS_TIMEOUT,
                 )
             except httpx.ReadTimeout:
@@ -448,13 +450,28 @@ def test_http_header_redaction():
             response_utils.check_content_type(response, "application/json")
             assert response.json() == {"alive": True}
 
-    container_log = cluster_utils.get_container_log(
-        cluster_utils.get_pod_by_prefix()[0], "lightspeed-service-api"
-    )
+    checked_pods = set()
+    records = {header: set() for header in probes}
 
-    for header in HTTP_REQUEST_HEADERS_TO_REDACT:
-        assert f'"{header}":"XXXXX"' in container_log
-        assert f'"{header}":"some_value"' not in container_log
+    def read_probe_logs():
+        for pod in cluster_utils.get_pod_by_prefix(fail_not_found=False):
+            checked_pods.add(pod)
+            log = cluster_utils.get_container_log(pod, "lightspeed-service-api")
+            for line in log.splitlines():
+                for header, probe in probes.items():
+                    if f'"x-test-request-id":"{probe}"' in line:
+                        records[header].add(line)
+        return all(records.values())
+
+    assert retry_until_timeout_or_success(5, 1, read_probe_logs), (
+        f"Missing request logs for "
+        f"{[probe for header, probe in probes.items() if not records[header]]}; "
+        f"pods checked: {sorted(checked_pods)}"
+    )
+    for header, lines in records.items():
+        for line in lines:
+            assert f'"{header}":"XXXXX"' in line
+            assert f'"{header}":"some_value"' not in line
 
 
 @pytest.mark.azure_entra_id

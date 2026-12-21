@@ -45,7 +45,6 @@ from ols.src.auth.auth import get_auth_dependency
 from ols.src.query_helpers.history_support import persist_compacted_history
 from ols.utils import errors_parsing
 from ols.utils.audit_logger import AuditContext
-from ols.utils.token_handler import PromptTooLongError
 
 logger = logging.getLogger(__name__)
 
@@ -267,11 +266,11 @@ def build_referenced_docs(rag_chunks: list[RagChunk]) -> list[dict]:
     ]
 
 
-def prompt_too_long_error(error: PromptTooLongError, media_type: str) -> str:
+def prompt_too_long_error(error: str, media_type: str) -> str:
     """Return error representation for long prompts.
 
     Args:
-        error: The exception raised for long prompts.
+        error: The public error message for long prompts.
         media_type: Media type of the response (e.g. text or JSON).
 
     Returns:
@@ -286,7 +285,7 @@ def prompt_too_long_error(error: PromptTooLongError, media_type: str) -> str:
             "data": {
                 "status_code": 413,
                 "response": "Prompt is too long",
-                "cause": str(error),
+                "cause": error,
             },
         }
     )
@@ -451,7 +450,7 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
         tool_calls: list[dict[str, object]] = []
         tool_results: list[dict[str, object]] = []
         history_truncated: bool = False
-        compacted_history: tuple[tuple[str, str], ...] | None = None
+        compacted_history: list[tuple[str, str]] | None = None
         idx: int = 0
         was_reasoning: bool = False
         token_counter: Optional[TokenCounter] = None
@@ -561,14 +560,12 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                         )
                         logger.error(msg)
                         raise ValueError(msg)
-        except (PromptTooLongError, ContextOverflowError) as summarizer_error:
-            if isinstance(summarizer_error, ContextOverflowError):
-                summarizer_error = PromptTooLongError(
-                    "The input exceeds the model's context window"
-                )
+        except ContextOverflowError:
             if audit_ctx:
                 audit_ctx.logger.request_failed(error="prompt_too_long")
-            yield prompt_too_long_error(summarizer_error, media_type)
+            yield prompt_too_long_error(
+                "The input exceeds the model's context window", media_type
+            )
             return
         except Exception as summarizer_error:
             if audit_ctx:
@@ -614,7 +611,6 @@ async def response_processing_wrapper(  # noqa: C901  # pylint: disable=R0912,R0
                 referenced_documents = ReferencedDocument.from_rag_chunks(rag_chunks)
                 reasoning_tokens = calc_tokens(token_counter, "reasoning_tokens")
                 audit_ctx.logger.request_completed(
-                    total_turns=getattr(token_counter, "llm_calls", 1),
                     total_input_tokens=input_tokens,
                     total_output_tokens=output_tokens + reasoning_tokens,
                     referenced_documents=[

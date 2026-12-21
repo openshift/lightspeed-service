@@ -1,11 +1,12 @@
 """Unit tests for query helper class."""
 
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import Mock
 
 import pytest
 from lightspeed_agent_core.execution_types import (
     ContinuationRequestedEvent,
     ProviderQueryOptions,
+    RagChunk,
     ResultEvent,
     StreamTextEvent,
 )
@@ -118,16 +119,14 @@ async def test_stream_forwards_continuation_without_replaying_result():
         yield ContinuationRequestedEvent(request_id="pause")
         yield StreamTextEvent(text="answer")
         yield ResultEvent(
-            text="answer", input_tokens=8, compacted_history=request.history
+            text="answer",
+            input_tokens=8,
+            truncated_history=[],
+            used_rag=[RagChunk("used text", "https://example.com/used", "Used")],
         )
 
     executor = Mock(streaming_query=Mock(return_value=events()))
-    chunks = [
-        chunk
-        async for chunk in stream_agent(
-            executor=executor, request=request, rag_chunks=[], truncated=False
-        )
-    ]
+    chunks = [chunk async for chunk in stream_agent(executor=executor, request=request)]
     executor.streaming_query.assert_called_once_with(request=request)
     assert [chunk.type for chunk in chunks] == [
         StreamChunkType.CONTINUATION_REQUIRED,
@@ -137,28 +136,6 @@ async def test_stream_forwards_continuation_without_replaying_result():
     assert chunks[0].data == {"request_id": "pause"}
     assert chunks[1].text == "answer"
     assert chunks[2].data["token_counter"].input_tokens == 8
+    assert chunks[2].data["truncated"] is True
     assert chunks[2].data["compacted_history"] is None
-
-
-@pytest.mark.asyncio
-async def test_non_streaming_calls_batch_executor():
-    """JSON response assembly uses the terminal batch answer."""
-    executor = Mock(batch_query=AsyncMock(return_value=ResultEvent(text="answer")))
-    request = _request()
-    chunks = [
-        chunk
-        async for chunk in stream_agent(
-            executor=executor,
-            request=request,
-            rag_chunks=[],
-            truncated=False,
-            streaming=False,
-        )
-    ]
-    assert executor.batch_query.await_args.kwargs["request"] is request
-    executor.streaming_query.assert_not_called()
-    assert [chunk.type for chunk in chunks] == [
-        StreamChunkType.TEXT,
-        StreamChunkType.END,
-    ]
-    assert chunks[0].text == "answer"
+    assert [chunk.text for chunk in chunks[2].data["rag_chunks"]] == ["used text"]

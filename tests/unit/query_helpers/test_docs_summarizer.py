@@ -2,13 +2,12 @@
 
 import asyncio
 import logging
-from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from langchain_core.globals import get_debug, set_debug
 from langchain_core.messages import AIMessage, HumanMessage
-from lightspeed_agent_core.execution_types import ResultEvent
+from lightspeed_agent_core.execution_types import RagChunk, ResultEvent
 
 from ols import config
 from ols.app.models.config import (
@@ -16,7 +15,7 @@ from ols.app.models.config import (
     MCPServerConfig,
     OpenShiftDocsMCPSettings,
 )
-from ols.app.models.models import CacheEntry, StreamChunkType, StreamedChunk
+from ols.app.models.models import CacheEntry
 from ols.constants import (
     DEFAULT_MAX_ITERATIONS,
     DEFAULT_MAX_ITERATIONS_TROUBLESHOOTING,
@@ -124,17 +123,13 @@ def test_summarize_retrieval_logging(caplog):
     logger = logging.getLogger("ols")
     logger.handlers = [caplog.handler]
 
-    with (
-        patch("ols.utils.token_handler.RAG_SIMILARITY_CUTOFF", 0.4),
-        patch("ols.utils.token_handler.MINIMUM_CONTEXT_TOKEN_LIMIT", 3),
-    ):
-        summarizer = DocsSummarizer()
-        question = "What's the ultimate question with answer 42?"
-        rag_chunks = asyncio.run(
-            summarizer._prepare_prompt_context(question, MockRetriever())
-        )
-        assert len(rag_chunks) == 1
-        assert "Retrieved 1 document nodes for RAG context" in caplog.text
+    summarizer = DocsSummarizer()
+    question = "What's the ultimate question with answer 42?"
+    rag_chunks = asyncio.run(
+        summarizer._prepare_prompt_context(question, MockRetriever())
+    )
+    assert len(rag_chunks) == 1
+    assert "Retrieved 1 document nodes for RAG context" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -291,61 +286,38 @@ def test_get_max_iterations_config_override_below_default():
         config.ols_config.max_iterations = None
 
 
-def test_create_response_raises_on_unknown_chunk_type():
-    """Test create_response raises ValueError on unsupported chunk type."""
-    summarizer = DocsSummarizer()
-
-    class UnknownChunk:
-        type = "unsupported"
-        text = ""
-        data: ClassVar[dict[str, str]] = {}
-
-    async def _fake_generate(self, *args, **kwargs):
-        yield UnknownChunk()
-
-    with patch.object(DocsSummarizer, "generate_response", _fake_generate):
-        with pytest.raises(ValueError, match="Unknown chunk type"):
-            summarizer.create_response("q")
-
-
-def test_create_response_ignores_reasoning_chunks():
-    """Test create_response skips reasoning chunks without error."""
-    summarizer = DocsSummarizer()
-
-    async def _fake_generate(self, *args, **kwargs):
-        yield StreamedChunk(type=StreamChunkType.REASONING, text="thinking")
-        yield StreamedChunk(type=StreamChunkType.TEXT, text="answer")
-        yield StreamedChunk(
-            type=StreamChunkType.END,
-            data={"rag_chunks": [], "truncated": False, "token_counter": None},
-        )
-
-    with patch.object(DocsSummarizer, "generate_response", _fake_generate):
-        result = summarizer.create_response("q")
-
-    assert result.response == "answer"
-
-
 def test_batch_request_keeps_cached_history_separate(monkeypatch):
     """Send prior turns separately and carry changed history back to the endpoint."""
     summarizer = DocsSummarizer()
     batch_query = AsyncMock(
-        return_value=ResultEvent(text="answer", compacted_history=(("summary", ""),))
+        return_value=ResultEvent(
+            text="answer",
+            compacted_history=[("summary", "")],
+            used_rag=[RagChunk("trimmed text", "https://example.com/used", "Used")],
+        )
     )
     monkeypatch.setattr(
         config,
         "agent_executors",
         {(summarizer.provider, summarizer.model): MagicMock(batch_query=batch_query)},
     )
-    with patch.object(
-        config.conversation_cache,
-        "get",
-        return_value=[
-            CacheEntry(
-                query=HumanMessage(content="old question"),
-                response=AIMessage(content="old answer"),
-            )
-        ],
+    with (
+        patch.object(
+            config.conversation_cache,
+            "get",
+            return_value=[
+                CacheEntry(
+                    query=HumanMessage(content="old question"),
+                    response=AIMessage(content="old answer"),
+                )
+            ],
+        ),
+        patch.object(
+            summarizer,
+            "_prepare_prompt_context",
+            new_callable=AsyncMock,
+            return_value=[RagChunk("trimmed text plus more"), RagChunk("unused text")],
+        ),
     ):
         answer = summarizer.create_response(
             "current question", user_id="user", conversation_id="conversation"
@@ -353,10 +325,16 @@ def test_batch_request_keeps_cached_history_separate(monkeypatch):
 
     request = batch_query.await_args.kwargs["request"]
     assert request.prompt == "current question"
-    assert request.history == (("old question", "old answer"),)
+    assert request.history == [("old question", "old answer")]
     assert "old question" not in request.system_prompt
     assert answer.response == "answer"
-    assert answer.compacted_history == (("summary", ""),)
+    assert answer.compacted_history == [("summary", "")]
+    assert [chunk.text for chunk in request.rag] == [
+        "trimmed text plus more",
+        "unused text",
+    ]
+    assert "trimmed text" not in request.system_prompt
+    assert [chunk.text for chunk in answer.rag_chunks] == ["trimmed text"]
 
 
 @pytest.mark.parametrize(

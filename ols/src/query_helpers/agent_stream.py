@@ -10,7 +10,6 @@ from lightspeed_agent_core.execution_types import (
     ContinuationRequestedEvent,
     HistoryCompressionEndEvent,
     HistoryCompressionStartEvent,
-    ProviderEvent,
     ProviderQueryOptions,
     ResultEvent,
     SkillLoadStartedEvent,
@@ -24,19 +23,60 @@ from lightspeed_agent_core.executor import AgentExecutor, MissingResultError
 from ols.app.models.models import RagChunk, StreamChunkType, StreamedChunk, TokenCounter
 
 
+def tool_call_data(event: ToolCallEvent, tool_names: dict[str, str]) -> dict[str, Any]:
+    """Serialize a tool call and remember its name for the result."""
+    tool_names[event.call_id] = event.name
+    return {
+        "id": event.call_id,
+        "name": event.name,
+        "args": json.loads(event.input) if event.input else {},
+        "type": "tool_call",
+    }
+
+
+def tool_result_data(
+    event: ToolResultEvent, tool_names: dict[str, str]
+) -> dict[str, Any]:
+    """Serialize a tool result using the matching call name."""
+    data: dict[str, Any] = {
+        "id": event.call_id,
+        "name": tool_names.pop(event.call_id, "unknown"),
+        "status": "error" if event.error_type else "success",
+        "content": (
+            event.content_blocks if event.content_blocks is not None else event.output
+        ),
+        "type": "tool_result",
+    }
+    if event.redacted:
+        data.update(
+            redacted=True,
+            redacted_count=event.redacted_count,
+            redaction_counts=event.redaction_counts,
+        )
+    return data
+
+
+def result_rag_chunks(result: ResultEvent) -> list[RagChunk]:
+    """Map Base's admitted RAG and tool citations to Service response sources."""
+    return [
+        *(
+            RagChunk(
+                chunk.text, chunk.doc_url or "unknown", chunk.doc_title or "unknown"
+            )
+            for chunk in result.used_rag
+        ),
+        *(RagChunk(**doc) for doc in result.referenced_documents),
+    ]
+
+
 async def stream_agent(  # noqa: C901
     *,
     executor: AgentExecutor,
     request: ProviderQueryOptions,
-    rag_chunks: list[RagChunk],
-    truncated: bool,
-    streaming: bool = True,
 ) -> AsyncGenerator[StreamedChunk, None]:
     """Stream the Base executor without replaying the terminal answer."""
     tool_names: dict[str, str] = {}
-    async with aclosing(
-        _query_events(executor=executor, request=request, streaming=streaming)
-    ) as events:
+    async with aclosing(executor.streaming_query(request=request)) as events:
         async for event in events:
             match event:
                 case StreamTextEvent(text=text):
@@ -44,35 +84,15 @@ async def stream_agent(  # noqa: C901
                 case StreamReasoningEvent(thinking=thinking):
                     yield StreamedChunk(type=StreamChunkType.REASONING, text=thinking)
                 case ToolCallEvent():
-                    tool_names[event.call_id] = event.name
                     yield StreamedChunk(
                         type=StreamChunkType.TOOL_CALL,
-                        data={
-                            "id": event.call_id,
-                            "name": event.name,
-                            "args": json.loads(event.input) if event.input else {},
-                            "type": "tool_call",
-                        },
+                        data=tool_call_data(event, tool_names),
                     )
                 case ToolResultEvent():
-                    data: dict[str, Any] = {
-                        "id": event.call_id,
-                        "name": tool_names.pop(event.call_id, "unknown"),
-                        "status": "error" if event.error_type else "success",
-                        "content": (
-                            event.content_blocks
-                            if event.content_blocks is not None
-                            else event.output
-                        ),
-                        "type": "tool_result",
-                    }
-                    if event.redacted:
-                        data.update(
-                            redacted=True,
-                            redacted_count=event.redacted_count,
-                            redaction_counts=event.redaction_counts,
-                        )
-                    yield StreamedChunk(type=StreamChunkType.TOOL_RESULT, data=data)
+                    yield StreamedChunk(
+                        type=StreamChunkType.TOOL_RESULT,
+                        data=tool_result_data(event, tool_names),
+                    )
                 case ApprovalRequestedEvent():
                     yield StreamedChunk(
                         type=StreamChunkType.APPROVAL_REQUIRED,
@@ -108,19 +128,9 @@ async def stream_agent(  # noqa: C901
                     yield StreamedChunk(
                         type=StreamChunkType.END,
                         data={
-                            "rag_chunks": [
-                                *rag_chunks,
-                                *(
-                                    RagChunk(**doc)
-                                    for doc in event.referenced_documents
-                                ),
-                            ],
-                            "truncated": truncated,
-                            "compacted_history": (
-                                event.compacted_history
-                                if event.compacted_history != request.history
-                                else None
-                            ),
+                            "rag_chunks": result_rag_chunks(event),
+                            "truncated": event.truncated_history is not None,
+                            "compacted_history": event.compacted_history,
                             "token_counter": TokenCounter(
                                 input_tokens=event.input_tokens or 0,
                                 output_tokens=event.output_tokens or 0,
@@ -131,26 +141,3 @@ async def stream_agent(  # noqa: C901
                     return
 
     raise MissingResultError("Base stream ended without a terminal result")
-
-
-async def _query_events(
-    *, executor: AgentExecutor, request: ProviderQueryOptions, streaming: bool
-) -> AsyncGenerator[ProviderEvent, None]:
-    """Choose the executor entry point and retain batch tool metadata."""
-    if streaming:
-        async with aclosing(executor.streaming_query(request=request)) as events:
-            async for event in events:
-                yield event
-        return
-
-    tool_events: list[ProviderEvent] = []
-
-    def collect_tool_event(event: ProviderEvent) -> None:
-        if isinstance(event, (ToolCallEvent, ToolResultEvent)):
-            tool_events.append(event)
-
-    result = await executor.batch_query(request=request, on_event=collect_tool_event)
-    for event in tool_events:
-        yield event
-    yield StreamTextEvent(text=result.text)
-    yield result

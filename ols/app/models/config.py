@@ -200,12 +200,6 @@ class ProxyConfig(BaseModel):
         if self.proxy_ca_cert_path is not None:
             checks.file_check(self.proxy_ca_cert_path, "Proxy CA certificate")
 
-    def is_https(self) -> bool:
-        """Check if the proxy URL is HTTPS."""
-        if self.proxy_url is None:
-            return False
-        return self.proxy_url.lower().startswith("https://")
-
     @model_validator(mode="before")
     @classmethod
     def set_default_proxy_url(cls, values: Any) -> Any:

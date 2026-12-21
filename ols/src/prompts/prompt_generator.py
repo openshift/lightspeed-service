@@ -71,7 +71,9 @@ class GeneratePrompt:
 
         return agent_instructions + "\n" + prompts.TOOL_DATA_TRUST_INSTRUCTION.strip()
 
-    def _system_instructions(self, model: str) -> str:
+    def _system_instructions(
+        self, model: str, *, has_history: bool, has_rag: bool = False
+    ) -> str:
         sys_intruction = self._sys_instruction.strip()
         if self._tool_call:
             agent_instructions = self._get_agent_instructions(model)
@@ -84,12 +86,12 @@ class GeneratePrompt:
                 agent_instructions = agent_instructions + "\n" + supplement.strip()
             sys_intruction = sys_intruction + "\n" + agent_instructions
 
-        if len(self._rag_context) > 0:
+        if has_rag or self._rag_context:
             sys_intruction = (
                 sys_intruction + "\n" + prompts.USE_CONTEXT_INSTRUCTION.strip()
             )
 
-        if len(self._history) > 0:
+        if has_history:
             sys_intruction = (
                 sys_intruction + "\n" + prompts.USE_HISTORY_INSTRUCTION.strip()
             )
@@ -98,12 +100,14 @@ class GeneratePrompt:
             sys_intruction += "\n" + prompts.USE_SKILL_INSTRUCTION.strip()
         return sys_intruction
 
-    def generate_system_prompt(self, model: str) -> str:
+    def generate_system_prompt(
+        self, model: str, *, has_history: bool = False, has_rag: bool = False
+    ) -> str:
         """Build the system prompt directly without templating retrieved content."""
         parts = [
-            self._system_instructions(model).format(
-                cluster_version=self._cluster_version
-            )
+            self._system_instructions(
+                model, has_history=has_history or bool(self._history), has_rag=has_rag
+            ).format(cluster_version=self._cluster_version)
         ]
         if self._skill_content is not None:
             parts.append(self._skill_content)
@@ -112,7 +116,7 @@ class GeneratePrompt:
 
     def generate_prompt(self, model: str) -> tuple[ChatPromptTemplate, dict]:
         """Generate the legacy chat template and its inputs."""
-        system = self._system_instructions(model)
+        system = self._system_instructions(model, has_history=bool(self._history))
         values: dict[str, str | list[BaseMessage]] = {
             "query": self._query,
             "cluster_version": self._cluster_version,

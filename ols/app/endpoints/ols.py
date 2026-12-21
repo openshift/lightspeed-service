@@ -42,7 +42,6 @@ from ols.src.query_helpers.history_support import persist_compacted_history
 from ols.src.quota.quota_limiter import QuotaLimiter
 from ols.utils import errors_parsing, suid
 from ols.utils.audit_logger import AuditContext, AuditLogger
-from ols.utils.token_handler import PromptTooLongError
 
 logger = logging.getLogger(__name__)
 
@@ -215,9 +214,6 @@ def conversation_request(
                     summarizer_response.token_counter, "reasoning_tokens"
                 )
                 audit_ctx.logger.request_completed(
-                    total_turns=getattr(
-                        summarizer_response.token_counter, "llm_calls", 1
-                    ),
                     total_input_tokens=input_tokens,
                     total_output_tokens=output_tokens + reasoning_tokens,
                     referenced_documents=[
@@ -496,7 +492,6 @@ def generate_response(
             mode=llm_request.mode,
             user_token=user_token,
             client_headers=client_headers,
-            streaming=streaming,
             audit_ctx=audit_ctx,
         )
         rag_index_loader = config.rag_index_loader
@@ -528,7 +523,7 @@ def generate_response(
                 "cause": "",
             },
         )
-    except (PromptTooLongError, ContextOverflowError) as summarizer_error:
+    except ContextOverflowError as summarizer_error:
         logger.error("Prompt is too long: %s", type(summarizer_error).__name__)
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,

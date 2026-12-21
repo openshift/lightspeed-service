@@ -85,12 +85,6 @@ MAX_ITERATIONS_BY_MODE: dict["QueryMode", int] = {
 }
 
 
-# Tokenizer model to generate tokens (for an approximated token calculation)
-DEFAULT_TOKENIZER_MODEL = "cl100k_base"
-
-# Example: 1.05 means we increase by 5%.
-TOKEN_BUFFER_WEIGHT = 1.1
-
 # Fraction of context window reserved for tool outputs when MCP servers or
 # OpenShift docs MCP is configured. Computed as int(context_window_size * ratio) at startup.
 DEFAULT_TOOL_BUDGET_RATIO = 0.5
@@ -104,9 +98,6 @@ TOOL_ROUND_CAP_FRACTION_MAX = 0.8
 
 
 # RAG related constants
-
-# Minimum tokens to have some meaningful RAG context including special tags.
-MINIMUM_CONTEXT_TOKEN_LIMIT = 10
 
 # This is used to decide how many matching chunks we want to retrieve as context.
 # (in descending order of similarity between query & chunk)
