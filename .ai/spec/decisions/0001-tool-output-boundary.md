@@ -71,8 +71,7 @@ This instruction establishes three properties:
 ### 6. Trust instruction injection point
 
 **Decision:** The trust instruction is added via `_get_agent_instructions()` and
-is only injected when `tool_call=True`. Both ASK and TROUBLESHOOTING agent modes
-receive the instruction when tools are active.
+is only injected when `tool_call=True`.
 
 **Rationale:** The instruction is only relevant when tool results will appear in
 the context. Injecting it unconditionally would waste tokens in non-tool

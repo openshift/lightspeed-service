@@ -70,8 +70,15 @@ solely on general knowledge.
     tool results must be truncated to 220 characters.
 
 14. Each tool-call round (LLM generation + tool execution) is subject to a
-    per-round timeout (`TOOL_CALL_ROUND_TIMEOUT` = 300 seconds). For
-    iteration limits across rounds, see `what/agent-modes.md`.
+    per-round timeout (`TOOL_CALL_ROUND_TIMEOUT` = 300 seconds).
+
+### Execution limit
+
+The current defaults are 15 graph steps for ASK and 40 for troubleshooting.
+
+[PLANNED: OLS-5221] Use 40 graph steps by default. If `ols_config.max_iterations` is set, pass
+`max(40, ols_config.max_iterations)` as `max_turns` to Base. This counts graph
+steps, including steps without tool calls. Base owns the loop and finalization.
 
 ### Token Budget for Tool Results
 
@@ -323,3 +330,4 @@ For the full set of refinement decisions, see
 | OLS-3928 | Inspect model-visible tool results and errors with a separate LLM classifier call |
 | OLS-3929 | Tool-output content boundary (SAFE-02) -- wrap tool results in `<tool_data>` markers with trust instruction. See `decisions/0001-tool-output-boundary.md`. |
 | OLS-3526 | Operator may later move OpenShift MCP from localhost sidecar to a standalone HTTPS service. Still in refinement — not near-term. No service code changes expected when it lands (URL/CA via `olsconfig.yaml`; Rule 5). |
+| OLS-2898 | Raise `max_iterations` to 50 and validate orchestration loop early-exit behavior |
