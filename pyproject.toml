@@ -164,7 +164,7 @@ dependencies = [
     "jinja2>=3.1.6",
     "starlette>=1.0.1",
     "requests>=2.32.2",
-    "transformers>=4.50.3",
+    "transformers>=5.25.0",  # CVE-2026-145808
     "langchain-mcp-adapters>=0.2.1",
     "mcp>=1.23.0",
     "qdrant-client>=1.13.3",  # For ToolsRAG vector storage (pure Python, no Rust/Cargo)
@@ -185,15 +185,8 @@ Issues = "https://github.com/openshift/lightspeed-service/issues"
 
 [project.optional-dependencies]
 evaluation = [
-    "scikit-learn>=1.6.1",
-    "pandas>=2.1.4",
     "matplotlib>=3.10.0,<3.11",
-    "ragas>=0.3.0",
-    "datasets>=3.0.0",
-    "tqdm>=4.67.1",
-]
-lseval = [
-    "lightspeed-evaluation @ git+https://github.com/lightspeed-core/lightspeed-evaluation.git@v0.4.0",
+    "pandas>=2.1.4",
 ]
 
 [tool.hatch.build.targets.wheel]

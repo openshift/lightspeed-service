@@ -41,8 +41,6 @@ secretstorage==3.5.0 \
     --hash=sha256:666f27220ad99d4ba25669ff3487db2ce0bff6a53c4ddf14a38c38cf5a6e1a4a
 setuptools-scm==10.2.0 \
     --hash=sha256:2178808880109b93cd53190cb588e4e7e274c214317e62d99193744a9fbef821
-tomlkit==0.15.3 \
-    --hash=sha256:9d2c2feeaaf455f9c1c89da6c5f8a07ff5ee3597d2a086f6973e13285335a843
 trove-classifiers==2026.6.1.19 \
     --hash=sha256:28073186e891d5668b8292969088eec9fa064e9e1998fa2d870ffeea05b48c9e
 twine==6.2.0 \
