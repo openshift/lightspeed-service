@@ -1,0 +1,47 @@
+apiVersion: ols.openshift.io/v1alpha1
+kind: OLSConfig
+metadata:
+  name: cluster
+  labels:
+    app.kubernetes.io/created-by: lightspeed-operator
+    app.kubernetes.io/instance: olsconfig-sample
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: olsconfig
+    app.kubernetes.io/part-of: lightspeed-operator
+spec:
+  llm:
+    providers:
+    - name: openai
+      type: openai
+      url: "${LITELLM_BASE_URL}"
+      credentialsSecretRef:
+        name: openaicreds
+      models:
+      - name: ci-openai
+    - name: anthropic
+      type: anthropic
+      url: "${LITELLM_ANTHROPIC_BASE_URL}"
+      credentialsSecretRef:
+        name: anthropiccreds
+      models:
+      - name: ci-claude
+  ols:
+    additionalCAConfigMapRef:
+      name: litellm-e2e-ca
+    defaultModel: ci-openai
+    defaultProvider: openai
+    deployment:
+      replicas: 1
+    disableAuth: false
+    logLevel: DEBUG
+    queryFilters:
+      - name: foo_filter
+        pattern: '\b(?:foo)\b'
+        replaceWith: "deployment"
+      - name: bar_filter
+        pattern: '\b(?:bar)\b'
+        replaceWith: "openshift"
+    introspectionEnabled: true
+    userDataCollection:  # disable user collection for this test suite
+      feedbackDisabled: true
+      transcriptsDisabled: true

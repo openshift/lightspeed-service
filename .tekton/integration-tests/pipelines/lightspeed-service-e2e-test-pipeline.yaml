@@ -156,6 +156,9 @@ spec:
       - name: openai-token
         secret:
           secretName: openai
+      - name: anthropic-token
+        secret:
+          secretName: anthropic-apitoken
       - name: watsonx-token
         secret:
           secretName: watsonx-apitoken
@@ -195,6 +198,8 @@ spec:
           mountPath: /var/run/bam
         - name: openai-token
           mountPath: /var/run/openai
+        - name: anthropic-token
+          mountPath: /var/run/anthropic
         - name: watsonx-token
           mountPath: /var/run/watsonx
         - name: vertex-token
@@ -214,6 +219,8 @@ spec:
           value: /var/run/azure_openai/token
         - name: OPENAI_PROVIDER_KEY_PATH
           value: /var/run/openai/token
+        - name: LITELLM_ANTHROPIC_TOKEN_FILE
+          value: /var/run/anthropic/apitoken
         - name: WATSONX_PROVIDER_KEY_PATH
           value: /var/run/watsonx/token
         - name: VERTEX_PROVIDER_KEY_PATH
@@ -262,7 +269,7 @@ spec:
           # shadow-utils is preinstalled in the image; naming it here makes dnf
           # upgrade it, which needs CAP_SETFCAP (newuidmap file caps) that the
           # Konflux pod lacks -> 'Error -1 running transaction'.
-          dnf -y install git make python3.12 python3.12-devel python3.12-pip gcc tar gzip jq
+          dnf -y install git make python3.12 python3.12-devel python3.12-pip gcc tar gzip jq openssl
           python3.12 -m pip install --no-cache-dir uv
           export PATH="$HOME/.local/bin:$PATH"
           cp "$KUBECONFIG" /tmp/kubeconfig

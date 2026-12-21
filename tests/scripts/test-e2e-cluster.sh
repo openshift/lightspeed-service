@@ -36,6 +36,36 @@ chmod +x operator-sdk_${OS}_${ARCH} && mv operator-sdk_${OS}_${ARCH} $HOME/.loca
 export PATH=$HOME/.local/bin:$PATH
 operator-sdk version
 
+function run_litellm_suite() (
+  # Filter before provisioning: run_suite filters only after setup here.
+  if [[ -n "${E2E_MATRIX_FILTER:-}" ]]; then
+    case " $E2E_MATRIX_FILTER " in
+      (*" litellm_openai "*|*" litellm_anthropic "*) ;;
+      (*) echo "E2E_MATRIX_FILTER matched no LiteLLM entries - skipping setup"; return 0 ;;
+    esac
+  fi
+  set -euo pipefail
+  umask 077
+  local tmp settings
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  settings=$(bash "$DIR/e2e-install-litellm-proxy.sh" openshift-lightspeed gpt-6-luna "$OPENAI_PROVIDER_KEY_PATH")
+  export LITELLM_BASE_URL LITELLM_ANTHROPIC_BASE_URL
+  LITELLM_BASE_URL=$(printf '%s\n' "$settings" | awk -F= '$1 == "LITELLM_BASE_URL" {print $2}')
+  [[ "$LITELLM_BASE_URL" == https://*/v1 ]]
+  LITELLM_ANTHROPIC_BASE_URL=${LITELLM_BASE_URL%/v1}
+  oc -n openshift-lightspeed extract secret/llm-creds-litellm --to="$tmp"
+  test -s "$tmp/LITELLM_API_KEY"
+  oc -n openshift-lightspeed create configmap litellm-e2e-ca \
+    --from-file=ca-bundle.crt="$tmp/litellm-ca.crt" --dry-run=client -o yaml | oc apply -f -
+  set +e
+  E2E_MATRIX_CREDENTIAL_PROVIDERS="openai anthropic" \
+    E2E_MATRIX_CREDENTIAL_KEY_PATHS="$tmp/LITELLM_API_KEY $tmp/LITELLM_API_KEY" \
+    run_suite "litellm_matrix" "tool_calling or litellm_smoke" \
+      "litellm_openai:openai:ci-openai litellm_anthropic:anthropic:ci-claude" \
+      "$tmp/LITELLM_API_KEY $tmp/LITELLM_API_KEY" "multi" "$OLS_IMAGE" "litellm"
+)
+
 function run_suites() {
   local rc=0
 
@@ -108,6 +138,11 @@ function run_suites() {
   # exporter test
   run_suite "data_export" "data_export" "openai" "$OPENAI_PROVIDER_KEY_PATH" "gpt-6-luna" "$OLS_IMAGE" "data_export"
   (( rc = rc || $? ))
+
+  if [[ -n "${LITELLM_ANTHROPIC_TOKEN_FILE:-}" ]]; then
+    run_litellm_suite
+    (( rc = rc || $? ))
+  fi
 
   check_matrix_filter_matches
   (( rc = rc || $? ))

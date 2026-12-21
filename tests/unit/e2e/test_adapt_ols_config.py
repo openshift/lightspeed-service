@@ -104,6 +104,39 @@ def test_apply_olsconfig_uses_inspection_template(
     assert [provider["name"] for provider in spec["llm"]["providers"]] == providers
 
 
+def test_apply_litellm_config_uses_both_native_protocols(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Render the real LiteLLM fixture with distinct protocol base URLs."""
+    create = Mock()
+    monkeypatch.setattr(cluster_api, "create_resource", create)
+    monkeypatch.setenv("OLS_CONFIG_SUFFIX", "litellm")
+    monkeypatch.setenv("LITELLM_BASE_URL", "https://proxy.example.test/v1")
+    monkeypatch.setenv("LITELLM_ANTHROPIC_BASE_URL", "https://proxy.example.test")
+
+    adapt_ols_config.apply_olsconfig(["openai", "anthropic"])
+
+    create.assert_called_once()
+    spec = create.call_args.args[0]["spec"]
+    assert spec["ols"]["additionalCAConfigMapRef"] == {"name": "litellm-e2e-ca"}
+    assert spec["llm"]["providers"] == [
+        {
+            "name": "openai",
+            "type": "openai",
+            "url": "https://proxy.example.test/v1",
+            "credentialsSecretRef": {"name": "openaicreds"},
+            "models": [{"name": "ci-openai"}],
+        },
+        {
+            "name": "anthropic",
+            "type": "anthropic",
+            "url": "https://proxy.example.test",
+            "credentialsSecretRef": {"name": "anthropiccreds"},
+            "models": [{"name": "ci-claude"}],
+        },
+    ]
+
+
 def test_apply_olsconfig_substitutes_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
