@@ -319,8 +319,6 @@ sqlalchemy==2.1.10 \
     --hash=sha256:7be5375f93177010b9069d39587309f9bc72954e66d311c9535793d388cfb587
 sse-starlette==3.4.5 \
     --hash=sha256:c1f701f19f43c181be2d62c6164e90b7e8e4d5d67956fface4c794ac7a784962
-starlette==1.3.1 \
-    --hash=sha256:19acd5bfb037734bb027cb753f36379bca5f72da9b79fa7fb3ef4639b1999f6b
 sympy==1.14.0 \
     --hash=sha256:6cf6a1e379dbba75ca560e2cbd4394144f9e7e7335ee1be872c224f004eeb172
 tabulate==0.10.0 \

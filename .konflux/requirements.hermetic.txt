@@ -1,6 +1,8 @@
 --index-url https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.5/cpu-ubi9/simple/
 docutils==0.23 \
     --hash=sha256:c85458d0577b620a79e3de556932784e7d984ccf7e343888cc3ea5b1c07bd55d
+dunamai==1.26.5 \
+    --hash=sha256:ea46f2486c336ffa44b8f50a61315fc2fa99990101e431b1e171256728efe9d9
 hatch-fancy-pypi-readme==25.1.0 \
     --hash=sha256:e31ea879e1fa44b83696ccbc1a963589680e45ca1ef07ec366dda8a83b904cbb
 hatchling==1.33.0 \
@@ -51,6 +53,8 @@ uv==0.13.5 \
 uv-build==0.11.29 \
     --hash=sha256:8a698dd58ec5b7e9c91165de5f43798575bc466ec334e3f93734a4df876ea7e6 \
     --hash=sha256:d00fb39395b6814d457420a2d27fb1513976d5c85aaf986f81843b79c6cddacb
+uv-dynamic-versioning==0.14.1 \
+    --hash=sha256:a7cc03f8c3bd13f17c460f8ee0a236c23ff2608ae839cf66c6f01680ed8762ee
 vcs-versioning==2.2.2 \
     --hash=sha256:67bfdf355672b62d402f42a03e025d7cdfdbd4eb3cbb51d390aa02a11b24f6c4
 versioneer==0.30 \
