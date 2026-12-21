@@ -39,7 +39,6 @@ langchain-ibm==1.1.2 \
     --hash=sha256:ae162e7a8eaaf72a945abc92609638049619691e3f4a7c338b80a360574f0bbc
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
-lightspeed-agent-base==0.1.3 \
     --hash=sha256:40208147884ef4ecca1dec6c94f575c39212d04e4ba9fa68eedec2c0fe13fd2f
 llama-index==0.14.26 \
     --hash=sha256:3a63dc35f76db875bc894ca0e9d68a72462cae164fb38d5a70d8fa472773612f
@@ -79,3 +78,4 @@ validators==0.36.0 \
     --hash=sha256:92ad9ed00bbed320b784cec0ea90b213cf08904cf605b3d0852cfa4108e32a2c
 wcmatch==13.0 \
     --hash=sha256:ca57423a80aed39b7fb7f8b5def379df1eeab7b7a9c413e34f5a45c8a119e70c
+lightspeed-agent-base==0.1.4 --hash=sha256:70dad49ff0fa5f4f2c5c77054626e0b3e5bc04e3361b6a3ddca3f803b55f4bb5

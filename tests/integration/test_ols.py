@@ -13,13 +13,18 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 from langchain_core.exceptions import ContextOverflowError
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from lightspeed_agent_core.execution_types import (
+    DeepAgentsFilesystemPolicy,
     ResultEvent,
     StreamTextEvent,
     ToolCallEvent,
     ToolResultEvent,
 )
+from lightspeed_agent_core.executor import AgentExecutor
+from lightspeed_agent_core.providers.model_config import ModelParameters
+from lightspeed_agent_core.providers.model_router import ResolvedModelRoute
 from prometheus_client import REGISTRY
 
 from ols import config, constants
@@ -35,7 +40,6 @@ from ols.utils.errors_parsing import (
     DEFAULT_STATUS_CODE,
 )
 from ols.utils.logging_configurator import configure_logging
-from ols.utils.token_handler import PromptTooLongError
 from tests.mock_classes.mock_tools import mock_tools_map
 
 
@@ -804,7 +808,7 @@ kind: Pod
 
 @pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
 @pytest.mark.attachment
-def test_post_question_with_large_attachment(_setup, endpoint) -> None:
+def test_post_question_with_large_attachment(_setup, endpoint, tmp_path) -> None:
     """Check the REST API query endpoints with large attachment."""
     # generate large YAML content that exceeds token limit
     yaml = """
@@ -816,7 +820,39 @@ logs:
     for i in range(2500):
         yaml += f"    log{i}: 'this is log message #{i}"
 
-    with _scripted_executor():
+    class OfflineModel(FakeMessagesListChatModel):  # pylint: disable=abstract-method
+        """Bind tools without access to a provider."""
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, *args, **kwargs):
+            pytest.fail(
+                "Oversized required input must be rejected before model generation"
+            )
+
+    model = OfflineModel(responses=[])
+    provider = config.ols_config.default_provider
+    model_name = config.ols_config.default_model
+    executor = AgentExecutor(
+        mode="chat",
+        model_route=ResolvedModelRoute(
+            route="openai",
+            model=model_name,
+            create_model=lambda _parameters, _reasoning: model,
+            model_parameters=ModelParameters(model=model_name),
+            telemetry_provider="openai",
+            structured_output_method="function_calling",
+        ),
+        filesystem=DeepAgentsFilesystemPolicy(
+            startup_input_dir=tmp_path,
+            artifacts_dir=tmp_path,
+            inherit_shell_env=False,
+            allow_host_tools=False,
+        ),
+        context_window=8192,
+    )
+    with patch.object(config, "agent_executors", {(provider, model_name): executor}):
         conversation_id = suid.get_suid()
 
         response = pytest.client.post(
@@ -841,7 +877,7 @@ logs:
             assert response.status_code == requests.codes.ok
             error_response = response.text
             assert "Prompt is too long" in error_response
-            assert "exceeds LLM available context window limit" in error_response
+            assert "The input exceeds the model's context window" in error_response
 
 
 @pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
@@ -850,10 +886,10 @@ def test_post_too_long_query(_setup, endpoint):
     query = "test query" * 1000
     with patch("ols.app.endpoints.ols.DocsSummarizer") as mock_docs_summarizer:
         mock_docs_summarizer.return_value.create_response.side_effect = (
-            PromptTooLongError("test query exceeds LLM available context window limit")
+            ContextOverflowError("private provider detail")
         )
         mock_docs_summarizer.return_value.generate_response.side_effect = (
-            PromptTooLongError("test query exceeds LLM available context window limit")
+            ContextOverflowError("private provider detail")
         )
         conversation_id = suid.get_suid()
         response = pytest.client.post(
@@ -875,7 +911,7 @@ def test_post_too_long_query(_setup, endpoint):
         # streaming_query returns bytes
         error_response = response.text
         assert "Prompt is too long" in error_response
-        assert "exceeds LLM available context window limit" in error_response
+        assert "The input exceeds the model's context window" in error_response
 
 
 @pytest.mark.parametrize("endpoint", ("/v1/query", "/v1/streaming_query"))
@@ -1032,6 +1068,19 @@ def test_tool_calling(_setup, endpoint):
         assert response.json()["tool_calls"][0]["name"] == tool.name
         assert response.json()["tool_results"][0]["content"] == "one namespace"
     else:
+        expected_prefixes = ("Tool call: ", "Tool result: ")
+        tool_lines = [
+            line
+            for line in response.text.splitlines()
+            if line.startswith(expected_prefixes)
+        ]
+        assert len(tool_lines) == 2
+        assert tool_lines[0].startswith(expected_prefixes[0])
+        assert tool_lines[1].startswith(expected_prefixes[1])
+        call, result = [json.loads(line.split(": ", 1)[1]) for line in tool_lines]
+        assert call["name"] == tool.name
+        assert call["id"] == result["id"] == "call-id"
+        assert result["content"] == "one namespace"
         assert "You have 1 namespace." in response.text
     assert sample(sent) - sent_before == 5
     assert sample(received) - received_before == 3

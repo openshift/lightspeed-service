@@ -49,12 +49,9 @@ The service is being rebranded to "Red Hat OpenShift Intelligent Assistant."
    to be included. The RAG index is versioned per product release so answers
    match the user's cluster version.
 
-8. The service maintains per-user, per-conversation history. History is
-   injected into subsequent prompts for multi-turn context. History is
-   truncated to fit within the model's context window. When history
-   compression is enabled (configurable via
-   `ols_config.history_compression_enabled`), the service summarizes
-   older history to reduce token consumption.
+8. The service maintains per-user, per-conversation history and passes prior
+   turns separately to Base. Base fits and compacts history. The service
+   replaces cached prior turns only when Base returns `compacted_history`.
 
 9. Users cannot access another user's conversation history. Conversation
    cache entries are keyed by both conversation ID and authenticated user
@@ -274,7 +271,7 @@ All configuration is read from `olsconfig.yaml` (path overridden via the
 | `ols_config.logging_config` | Log levels for app, libraries, and uvicorn; metric log suppression |
 | `ols_config.system_prompt_path` | Path to custom system prompt file |
 | `ols_config.max_iterations` | Override default max tool-calling iterations |
-| `ols_config.history_compression_enabled` | Enable/disable history summarization (default: true) |
+| `ols_config.history_compression_enabled` | Legacy parsed option; does not control Base compaction (default: true) |
 | `ols_config.proxy_config` | HTTP/HTTPS proxy and no-proxy settings |
 | `ols_config.tool_filtering` | Tool filtering via hybrid RAG (embed model, alpha, top_k, threshold) |
 | `ols_config.tools_approval` | Tool execution approval strategy and timeout |

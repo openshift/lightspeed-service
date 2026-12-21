@@ -1,33 +1,36 @@
 """Documentation summarizer with tool-calling support."""
 
 import asyncio
-import json
 import logging
-from contextlib import ExitStack, aclosing, nullcontext
+from contextlib import ExitStack, aclosing, asynccontextmanager, nullcontext
 from tempfile import TemporaryDirectory
-from typing import Any, AsyncGenerator, Coroutine, Optional
+from typing import AsyncGenerator, Optional
 
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-)
 from langchain_core.tools.structured import StructuredTool
-from lightspeed_agent_core.execution_types import ProviderQueryOptions
+from lightspeed_agent_core.execution_types import (
+    ProviderEvent,
+    ProviderQueryOptions,
+    RagChunk,
+    ToolCallEvent,
+    ToolResultEvent,
+)
 from lightspeed_agent_core.providers.token_usage import InvocationUsage
 from llama_index.core.retrievers import BaseRetriever
 
 from ols import config, constants
 from ols.app.models.models import (
-    CacheEntry,
-    RagChunk,
-    StreamChunkType,
     StreamedChunk,
     SummarizerResponse,
+    TokenCounter,
 )
 from ols.src.auth.k8s import CLUSTER_VERSION_UNAVAILABLE, K8sClientSingleton
-from ols.src.prompts.prompt_generator import GeneratePrompt
-from ols.src.query_helpers.agent_stream import stream_agent
+from ols.src.prompts.prompt_generator import GeneratePrompt, format_retrieved_chunk
+from ols.src.query_helpers.agent_stream import (
+    result_rag_chunks,
+    stream_agent,
+    tool_call_data,
+    tool_result_data,
+)
 from ols.src.query_helpers.query_helper import QueryHelper
 from ols.src.quota.quota_limiter import consume_tokens
 from ols.src.tools.rhokp import (
@@ -36,25 +39,8 @@ from ols.src.tools.rhokp import (
 )
 from ols.utils.audit_logger import AuditContext
 from ols.utils.mcp_utils import ClientHeaders, build_mcp_config, get_mcp_tools
-from ols.utils.token_handler import (
-    PromptTooLongError,
-    TokenBudgetTracker,
-    TokenCategory,
-    TokenHandler,
-)
 
 logger = logging.getLogger(__name__)
-
-
-def run_async_safely(coro: Coroutine[Any, Any, Any]) -> Any:
-    """Run an async function safely."""
-    try:
-        return asyncio.run(coro)
-    except RuntimeError as e:
-        if "already running" in str(e).lower():
-            logger.warning("Using existing event loop as one is already running")
-            return asyncio.get_event_loop().run_until_complete(coro)
-        raise
 
 
 class DocsSummarizer(QueryHelper):
@@ -65,7 +51,6 @@ class DocsSummarizer(QueryHelper):
         *args: object,
         user_token: Optional[str] = None,
         client_headers: ClientHeaders | None = None,
-        streaming: bool = False,
         audit_ctx: Optional[AuditContext] = None,
         **kwargs: object,
     ) -> None:
@@ -74,14 +59,12 @@ class DocsSummarizer(QueryHelper):
         Args:
             user_token: Optional user authentication token for tool access
             client_headers: Optional client-provided MCP headers for authentication
-            streaming: Whether this summarizer is used for the streaming endpoint
             audit_ctx: Audit context for structured event logging
             *args: Additional positional arguments passed to the parent class
             **kwargs: Additional keyword arguments passed to the parent class
         """
         super().__init__(*args, **kwargs)
         self._audit_ctx = audit_ctx
-        self.streaming = streaming
         if self.provider is None or self.model is None:
             raise ValueError("No provider and model configured for this query")
         self._route = (self.provider, self.model)
@@ -121,15 +104,6 @@ class DocsSummarizer(QueryHelper):
         else:
             logger.debug("No MCP servers provided, tool calling is disabled")
 
-        self._tracker = TokenBudgetTracker(
-            token_handler=TokenHandler(),
-            context_window_size=self.model_config.context_window_size,
-            max_response_tokens=self.model_config.parameters.max_tokens_for_response,
-            max_tool_tokens=self.model_config.max_tokens_for_tools,
-            round_cap_fraction=config.ols_config.tool_round_cap_fraction,
-        )
-        self._tracker.set_tool_loop_max_rounds(self._get_max_iterations())
-
     async def _resolve_tools_for_request(
         self, mcp_tools_query: str
     ) -> tuple[list[StructuredTool], list[str]]:
@@ -163,37 +137,7 @@ class DocsSummarizer(QueryHelper):
         query: str,
         rag_retriever: Optional[BaseRetriever] = None,
     ) -> list[RagChunk]:
-        """Prepare RAG context for prompt construction.
-
-        Args:
-            query: The query to be answered.
-            rag_retriever: The retriever to get RAG data/context.
-
-        Returns:
-            RAG chunks truncated to fit the prompt budget.
-        """
-        temp_prompt, temp_prompt_input = GeneratePrompt(
-            query,
-            ["sample"],
-            [AIMessage("sample")],
-            self._system_prompt,
-            self._tool_calling_enabled,
-            self._mode,
-            self._cluster_version,
-            openshift_docs_tool_guidance=self._openshift_docs_tool_prompt_guidance,
-            byok_active=self._byok_active,
-        ).generate_prompt(self.model)
-        prompt_tokens = self._tracker.count_tokens(
-            temp_prompt.format(**temp_prompt_input)
-        )
-        if prompt_tokens > self._tracker.prompt_budget:
-            raise PromptTooLongError(
-                f"Prompt length {prompt_tokens} exceeds "
-                f"LLM available context window limit "
-                f"{self._tracker.prompt_budget} tokens"
-            )
-        self._tracker.charge(TokenCategory.PROMPT, prompt_tokens)
-
+        """Retrieve and rank RAG context; Base fits it into the prompt."""
         if rag_retriever:
             rag_span = (
                 self._audit_ctx.span("request.rag")
@@ -217,13 +161,20 @@ class DocsSummarizer(QueryHelper):
                         node.get_score(raise_error=False),
                     )
 
-                rag_chunks = self._tracker.token_handler.truncate_rag_context(
-                    retrieved_nodes, self._tracker.history_budget
-                )
-                rag_tokens = sum(
-                    self._tracker.count_tokens(chunk.text) for chunk in rag_chunks
-                )
-                self._tracker.charge(TokenCategory.RAG, rag_tokens)
+                rag_chunks = []
+                for node in retrieved_nodes:
+                    if (
+                        node.get_score(raise_error=False)
+                        < constants.RAG_SIMILARITY_CUTOFF
+                    ):
+                        break
+                    rag_chunks.append(
+                        RagChunk(
+                            text=format_retrieved_chunk(node.get_text()),
+                            doc_url=node.metadata.get("docs_url", "unknown"),
+                            doc_title=node.metadata.get("title", "unknown"),
+                        )
+                    )
 
                 if self._audit_ctx and span:
                     self._audit_ctx.logger.rag_retrieved(
@@ -242,44 +193,18 @@ class DocsSummarizer(QueryHelper):
 
         return rag_chunks
 
-    def _serialized_tool_definitions_text(
-        self, all_mcp_tools: list[StructuredTool]
-    ) -> str:
-        """Return JSON serialization of MCP tool definitions for token counting."""
-        if not all_mcp_tools:
-            return ""
-        return json.dumps(
-            [
-                {"name": t.name, "description": t.description, "schema": t.args}
-                for t in all_mcp_tools
-            ]
-        )
-
-    async def generate_response(  # pylint: disable=too-many-branches,too-many-statements
+    @asynccontextmanager
+    async def _prepare_request(
         self,
         query: str,
         rag_retriever: Optional[BaseRetriever] = None,
         user_id: Optional[str] = None,
         conversation_id: Optional[str] = None,
         skip_user_id_check: bool = False,
-    ) -> AsyncGenerator[StreamedChunk, None]:
-        """Generate a response for the given query.
-
-        Args:
-            query: The query to be answered
-            rag_retriever: Retriever for RAG context
-            user_id: User ID for retrieving conversation history
-            conversation_id: Conversation ID for retrieving history
-            skip_user_id_check: Whether to skip user ID validation
-
-        Yields:
-            StreamedChunk objects representing parts of the response
-        """
+    ) -> AsyncGenerator[ProviderQueryOptions, None]:
+        """Prepare an executor request and keep its workspace alive during execution."""
         rag_chunks = await self._prepare_prompt_context(query, rag_retriever)
 
-        history: list[BaseMessage] = []
-        truncated = False
-        compressed = False
         history_span = (
             self._audit_ctx.span("request.history")
             if self._audit_ctx
@@ -293,48 +218,33 @@ class DocsSummarizer(QueryHelper):
                 if user_id and conversation_id
                 else None
             )
-            history = CacheEntry.cache_entries_to_history(entries or [])
+            history = [
+                (entry.query.content.strip(), entry.response.content.strip())
+                for entry in entries or []
+                if entry.response is not None
+                and isinstance(entry.query.content, str)
+                and isinstance(entry.response.content, str)
+            ]
 
             if self._audit_ctx and span:
                 self._audit_ctx.logger.history_retrieved(
-                    turn_count=len(history) // 2,
-                    compressed=compressed,
-                    truncated=truncated,
+                    turn_count=len(entries or []),
+                    compressed=False,
+                    truncated=False,
                 )
 
         all_mcp_tools, trusted_names = await self._resolve_tools_for_request(query)
-        tool_definitions_text = self._serialized_tool_definitions_text(all_mcp_tools)
-        tool_definitions_tokens = (
-            self._tracker.count_tokens(tool_definitions_text)
-            if tool_definitions_text
-            else 0
-        )
-        if (
-            self._tracker.total_used + tool_definitions_tokens
-            > self._tracker.prompt_budget
-        ):
-            if tool_definitions_tokens > 0:
-                raise PromptTooLongError(
-                    f"Tool definitions ({tool_definitions_tokens} tokens) with current "
-                    f"request ({self._tracker.total_used} tokens) exceed prompt budget "
-                    f"({self._tracker.prompt_budget} tokens)"
-                )
-            raise PromptTooLongError(
-                f"Prompt ({self._tracker.total_used} tokens) exceeds "
-                f"budget ({self._tracker.prompt_budget} tokens)"
-            )
-
         system_prompt = GeneratePrompt(
             query=query,
-            rag_context=[chunk.text for chunk in rag_chunks],
-            history=history,
             system_instruction=self._system_prompt,
             tool_call=self._tool_calling_enabled,
             mode=self._mode,
             cluster_version=self._cluster_version,
             openshift_docs_tool_guidance=self._openshift_docs_tool_prompt_guidance,
             byok_active=self._byok_active,
-        ).generate_system_prompt(self.model)
+        ).generate_system_prompt(
+            self.model, has_history=bool(history), has_rag=bool(rag_chunks)
+        )
         scratch_dir = config.executor_scratch_dir
         with ExitStack() as workspace_stack:
             workspace = "."
@@ -347,14 +257,8 @@ class DocsSummarizer(QueryHelper):
                 usage=usage,
                 system_prompt=system_prompt,
                 prompt=query,
-                history=tuple(
-                    (human.content, assistant.content)
-                    for human, assistant in zip(history[::2], history[1::2])
-                    if isinstance(human, HumanMessage)
-                    and isinstance(assistant, AIMessage)
-                    and isinstance(human.content, str)
-                    and isinstance(assistant.content, str)
-                ),
+                history=history,
+                rag=rag_chunks,
                 cwd=workspace,
                 owner_id=user_id,
                 max_turns=self._get_max_iterations(),
@@ -366,17 +270,7 @@ class DocsSummarizer(QueryHelper):
                 ),
             )
             try:
-                async with aclosing(
-                    stream_agent(
-                        executor=config.get_agent_executor(self._route),
-                        request=options,
-                        rag_chunks=rag_chunks,
-                        truncated=truncated,
-                        streaming=self.streaming,
-                    )
-                ) as events:
-                    async for event in events:
-                        yield event
+                yield options
             finally:
                 input_tokens, output_tokens = usage.input_tokens, usage.output_tokens
                 if input_tokens or output_tokens:
@@ -400,6 +294,27 @@ class DocsSummarizer(QueryHelper):
                             provider=self.provider,
                             model=self.model,
                         )
+
+    async def generate_response(
+        self,
+        query: str,
+        rag_retriever: Optional[BaseRetriever] = None,
+        user_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        skip_user_id_check: bool = False,
+    ) -> AsyncGenerator[StreamedChunk, None]:
+        """Generate response chunks for the given query."""
+        async with self._prepare_request(
+            query, rag_retriever, user_id, conversation_id, skip_user_id_check
+        ) as options:
+            async with aclosing(
+                stream_agent(
+                    executor=config.get_agent_executor(self._route),
+                    request=options,
+                )
+            ) as events:
+                async for event in events:
+                    yield event
 
     def _get_max_iterations(self) -> int:
         """Return configured max rounds for tool-calling loop.
@@ -425,62 +340,52 @@ class DocsSummarizer(QueryHelper):
         conversation_id: Optional[str] = None,
         skip_user_id_check: bool = False,
     ) -> SummarizerResponse:
-        """Create a synchronous response for the given query.
+        """Execute a Base batch query from the synchronous HTTP handler."""
+        return asyncio.run(
+            self._batch_response(
+                query, rag_retriever, user_id, conversation_id, skip_user_id_check
+            )
+        )
 
-        This method wraps the asynchronous generate_response method to provide
-        a synchronous interface.
+    async def _batch_response(
+        self,
+        query: str,
+        rag_retriever: Optional[BaseRetriever],
+        user_id: Optional[str],
+        conversation_id: Optional[str],
+        skip_user_id_check: bool,
+    ) -> SummarizerResponse:
+        tool_events: list[ToolCallEvent | ToolResultEvent] = []
 
-        Args:
-            query: The query to be answered
-            rag_retriever: Retriever for RAG context
-            user_id: User ID for retrieving conversation history
-            conversation_id: Conversation ID for retrieving history
-            skip_user_id_check: Whether to skip user ID validation
+        def collect_tool_event(event: ProviderEvent) -> None:
+            if isinstance(event, (ToolCallEvent, ToolResultEvent)):
+                tool_events.append(event)
 
-        Returns:
-            A SummarizerResponse object containing the complete response
-        """
-
-        async def drain_generate_response() -> SummarizerResponse:
-            """Inner async function to collect all response chunks."""
-            chunks = []
-            response_end: dict[str, Any] = {}
+        async with self._prepare_request(
+            query, rag_retriever, user_id, conversation_id, skip_user_id_check
+        ) as options:
+            result = await config.get_agent_executor(self._route).batch_query(
+                request=options, on_event=collect_tool_event
+            )
+            tool_names: dict[str, str] = {}
             tool_calls = []
             tool_results = []
-            async for chunk in self.generate_response(
-                query, rag_retriever, user_id, conversation_id, skip_user_id_check
-            ):
-                match chunk.type:
-                    case StreamChunkType.END:
-                        response_end = chunk.data
-                    case StreamChunkType.TOOL_CALL:
-                        tool_calls.append(chunk.data)
-                    case StreamChunkType.TOOL_RESULT:
-                        tool_results.append(chunk.data)
-                    case StreamChunkType.SKILL_SELECTED:
-                        continue
-                    case StreamChunkType.REASONING:
-                        pass
-                    case StreamChunkType.TEXT:
-                        chunks.append(chunk.text)
-                    case (
-                        StreamChunkType.HISTORY_COMPRESSION_START
-                        | StreamChunkType.HISTORY_COMPRESSION_END
-                    ):
-                        continue
-                    case _:
-                        msg = f"Unknown chunk type: {chunk.type}"
-                        logger.warning(msg)
-                        raise ValueError(msg)
+            for event in tool_events:
+                if isinstance(event, ToolCallEvent):
+                    tool_calls.append(tool_call_data(event, tool_names))
+                else:
+                    tool_results.append(tool_result_data(event, tool_names))
 
             return SummarizerResponse(
-                response="".join(chunks),
-                rag_chunks=response_end.get("rag_chunks", []),
-                history_truncated=response_end.get("truncated", False),
-                token_counter=response_end.get("token_counter", None),
+                response=result.text,
+                rag_chunks=result_rag_chunks(result),
+                history_truncated=result.truncated_history is not None,
+                token_counter=TokenCounter(
+                    input_tokens=result.input_tokens or 0,
+                    output_tokens=result.output_tokens or 0,
+                    reasoning_tokens=result.reasoning_tokens or 0,
+                ),
                 tool_calls=tool_calls,
                 tool_results=tool_results,
-                compacted_history=response_end.get("compacted_history"),
+                compacted_history=result.compacted_history,
             )
-
-        return run_async_safely(drain_generate_response())

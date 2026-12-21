@@ -305,7 +305,7 @@ def initialize_agent_executors() -> dict[tuple[str, str], AgentExecutor]:
                 ),
             ),
             filesystem=filesystem,
-            max_input_tokens=model.context_window_size - output_tokens,
+            context_window=model.context_window_size,
             max_output_tokens=output_tokens,
             tool_output_redaction_enabled=config.ols_config.tool_output_redaction,
             chat_config=chat_config,

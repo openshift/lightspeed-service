@@ -759,13 +759,11 @@ class TokenCounter:
         input_tokens: number of tokens sent to LLM
         output_tokens: number of text tokens received from LLM
         reasoning_tokens: number of reasoning summary tokens received from LLM
-        llm_calls: number of LLM calls
     """
 
     input_tokens: int = 0
     output_tokens: int = 0
     reasoning_tokens: int = 0
-    llm_calls: int = 0
 
 
 @dataclass
@@ -788,7 +786,7 @@ class SummarizerResponse:
     token_counter: Optional[TokenCounter]
     tool_calls: list[dict] = field(default_factory=list)
     tool_results: list[dict] = field(default_factory=list)
-    compacted_history: tuple[tuple[str, str], ...] | None = None
+    compacted_history: list[tuple[str, str]] | None = None
 
 
 class CacheEntry(BaseModel):

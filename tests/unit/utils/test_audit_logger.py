@@ -44,7 +44,6 @@ class TestAuditLoggerDisabled:
             ctx.logger.request_auth()
             ctx.logger.llm_turn(turn_index=1, input_tokens=0, output_tokens=0)
             ctx.logger.request_completed(
-                total_turns=1,
                 total_input_tokens=0,
                 total_output_tokens=0,
                 referenced_documents=[],
@@ -223,13 +222,12 @@ class TestAuditLoggerMethods:
         """Verify request_completed sets attributes and emits event."""
         with audit_ctx.span("request.lifecycle"):
             audit_ctx.logger.request_completed(
-                total_turns=3,
                 total_input_tokens=500,
                 total_output_tokens=200,
                 referenced_documents=["https://docs.example.com"],
             )
         span = _get_spans(otel_setup)[0]
-        assert span.attributes["total_turns"] == 3
+        assert "total_turns" not in span.attributes
         assert span.attributes["total_input_tokens"] == 500
         assert span.events[0].name == "request.completed"
 

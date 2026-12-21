@@ -24,13 +24,9 @@ The conversation history subsystem preserves prior exchanges within a conversati
 
 10. OLS passes ordered prior turns and the current user prompt separately to Base. Base owns compaction and any fallback when compaction cannot produce a summary.
 
-11. When a successful Base result returns changed prior history, OLS rewrites the prior turns before appending the current turn. An absent or unchanged history result does not trigger a rewrite. The rewrite and append are not an atomic transaction.
+11. When a successful Base result returns a replacement history list, OLS rewrites the prior turns before appending the current turn. `None` leaves the cache unchanged; an empty replacement list clears the prior turns. Using fewer turns for one request does not by itself trigger a rewrite. The rewrite and append are not an atomic transaction.
 
 12. OLS forwards Base's `history_compression_start` and `history_compression_end` events on the streaming endpoint when emitted.
-
-15. Summarization retries must use exponential backoff and must only retry on transient errors (timeouts, connection failures, rate limits). Non-transient errors must not be retried.
-
-16. The token budget allocated for history must include a safety margin (reduced from the raw available tokens) to prevent boundary overflows.
 
 17. Messages must be serialized to JSON for PostgreSQL storage using a custom encoder/decoder that preserves message type (human/ai), content, response metadata, and additional keyword arguments.
 
