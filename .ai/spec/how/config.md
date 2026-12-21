@@ -15,8 +15,7 @@ Config (root)
   │           ├── type, url, credentials, project_id
   │           ├── models: dict[str, ModelConfig]
   │           │     ├── name, context_window_size, max_tokens_for_tools
-  │           │     └── parameters: ModelParameters (max_tokens_for_response, reasoning_*, tool_budget_ratio)
-  │           ├── tls_security_profile: TLSSecurityProfile
+  │           │     └── parameters: ModelParameters (max_tokens_for_response, reasoning_config, temperature, tool_budget_ratio)
   │           └── <provider>_config: OpenAIConfig | AzureOpenAIConfig | WatsonxConfig | ...
   ├── ols_config: OLSConfig
   │     ├── conversation_cache: ConversationCacheConfig → InMemoryCacheConfig | PostgresConfig

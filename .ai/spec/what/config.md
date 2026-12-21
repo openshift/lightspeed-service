@@ -28,7 +28,7 @@ The configuration system loads, validates, and manages the single YAML file that
 
 12. All credentials (API tokens, passwords, client secrets) must be read from files referenced by path in the configuration. Plaintext credential values must never appear directly in the YAML.
 13. Credential reading uses `checks.read_secret()`, which supports both file paths (reads the file content) and directory paths (reads a default-named file within the directory, e.g., `apitoken` for API tokens).
-13a. When `ols_config.credential_hot_reload` is `true` (OLS-3450), LLM provider credentials are re-read from disk on each request via `ProviderConfig.get_credentials()` and `checks.read_secret_from_path()`. This allows Kubernetes secret rotation to take effect without a pod restart. The `credential_hot_reload` flag is propagated from `Config` → `LLMProviders` → each `ProviderConfig` during construction. On read failure, the last good credential value is retained.
+13a. When `ols_config.credential_hot_reload` is `true` (OLS-3450), LLM provider credentials are re-read from disk on each request via `ProviderConfig.get_credentials()` and `checks.read_secret_from_path()`. This allows Kubernetes secret rotation to take effect without a pod restart. The `credential_hot_reload` flag is propagated from `Config` → `LLMProviders` → each `ProviderConfig` during construction. For credentials read by Service, a read failure retains the last good value. Vertex Gemini and Vertex Anthropic are exceptions: Service passes the mounted credential file path to Base and does not retain last-good Vertex credentials. If Base cannot load the file, model initialization for that request can fail.
 14. The TLS key password, if needed, must also be read from a file path (`tls_key_password_path`), not stored as plaintext.
 
 ### Default Values
@@ -119,7 +119,7 @@ Each provider entry under `llm_providers` supports:
 | Field Path | Type | Default | Purpose |
 |------------|------|---------|---------|
 | `llm_providers[].name` | string | (required) | Provider name |
-| `llm_providers[].type` | string | =name | Provider type (openai, azure_openai, watsonx, rhoai_vllm, rhelai_vllm, google_vertex, google_vertex_anthropic, anthropic, bedrock, fake_provider). The default `=name` only applies when the provider name exactly matches one of the supported type values; if the name is an alias or does not match, `type` must be set explicitly or the provider will fail to start. |
+| `llm_providers[].type` | string | =name | Provider type (openai, azure_openai, rhoai_vllm, rhelai_vllm, google_vertex, google_vertex_anthropic, anthropic, bedrock). The default `=name` only applies when the provider name exactly matches one of the supported type values; if the name is an alias or does not match, `type` must be set explicitly or the provider will fail to start. |
 | `llm_providers[].url` | URL | none | Provider endpoint URL |
 | `llm_providers[].credentials_path` | string | none | Path to credential file or directory |
 | `llm_providers[].models[]` | list | (required, >= 1) | Model definitions |
@@ -128,13 +128,16 @@ Each provider entry under `llm_providers` supports:
 | `llm_providers[].models[].parameters.max_tokens_for_response` | int | 4096 | Tokens reserved for response |
 | `llm_providers[].models[].parameters.tool_budget_ratio` | float | 0.25 | Fraction of context window for tool outputs (0.1--0.6) |
 | `llm_providers[].models[].parameters.reasoning_config` | dict | none | Freeform dict of provider-specific reasoning/thinking parameters. See `what/llm-providers.md` rule 13 for valid keys per provider |
-| `llm_providers[].models[].parameters.temperature` | float | none | Optional finite, non-negative temperature; omitted from provider parameters when unset. `temperature_supported` is rejected. |
+| `llm_providers[].models[].parameters.temperature` | float | none | Optional finite, non-negative temperature; omitted from provider parameters when unset. Deprecated `temperature_supported` is ignored with a warning. |
 | `llm_providers[].models[].parameters.reasoning_effort` | enum | low | [DEPRECATED: OLS-3442] Reasoning effort level (low, medium, high). Replaced by `reasoning_config` |
 | `llm_providers[].models[].parameters.reasoning_summary` | enum | concise | [DEPRECATED: OLS-3442] Reasoning summary style (auto, concise, detailed). Replaced by `reasoning_config` |
 | `llm_providers[].models[].parameters.verbosity` | enum | low | [DEPRECATED: OLS-3442] General verbosity level (low, medium, high). Replaced by `reasoning_config` |
-| `llm_providers[].models[].options` | dict | none | Arbitrary key-value model options |
 | `llm_providers[].<type>_config` | object | none | Provider-specific config (at most one per provider) |
-| `llm_providers[].tlsSecurityProfile` | object | none | TLS security profile for provider connection |
+
+Legacy `models[].url`, `models[].credentials_path`, `models[].options`, and
+provider-level `tlsSecurityProfile` are ignored with a warning. Endpoints and
+credentials are set at provider scope; Base selects the provider API. Deprecated
+model credential files are not read.
 
 ## Constraints
 
@@ -161,8 +164,8 @@ Each provider entry under `llm_providers` supports:
 13. `default_model` must name a model that exists within the default provider's model list.
 14. `conversation_cache.type` must be either `memory` or `postgres`. The corresponding sub-section (`memory` or `postgres`) must be present when the type is specified.
 15. `authentication_config.module` must be one of: `k8s`, `noop`, `noop-with-token`.
-16. Provider `type` must be one of the supported provider types: openai, azure_openai, watsonx, rhoai_vllm, rhelai_vllm, google_vertex, google_vertex_anthropic, anthropic, bedrock, fake_provider.
-17. `project_id` is required when provider type is `watsonx`.
+16. Provider `type` must be one of the supported provider types: openai, azure_openai, rhoai_vllm, rhelai_vllm, google_vertex, google_vertex_anthropic, anthropic, bedrock.
+17. RHOAI and RHELAI vLLM require an explicit endpoint other than public OpenAI.
 
 ### Tool Budget Computation
 

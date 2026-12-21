@@ -1,9 +1,13 @@
 """Initialize OLS chat executors once per serving process."""
 
 import logging
+import os
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from lightspeed_agent_core.connectivity.tls import ProxyRouting
 from lightspeed_agent_core.execution_types import (
     ChatExecutionConfig,
     ContinuationResponse,
@@ -28,7 +32,7 @@ from lightspeed_agent_core.providers.model_config import (
 )
 
 from ols import config, constants
-from ols.app.models.config import AzureOpenAIConfig, ProviderConfig
+from ols.app.models.config import AzureOpenAIConfig, ProviderConfig, ProxyConfig
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +40,7 @@ logger = logging.getLogger(__name__)
 def _azure_family(
     name: str, provider: ProviderConfig, model_name: str
 ) -> ResolvedModelFamily:
-    azure = provider.azure_config
+    azure = provider.get_azure_config()
     url = azure.url if azure else provider.url
     deployment = (
         azure.deployment_name if azure else provider.deployment_name
@@ -136,6 +140,35 @@ def _bedrock_family(provider: ProviderConfig, model_name: str) -> ResolvedModelF
     )
 
 
+def _openai_family(provider: ProviderConfig, model_name: str) -> ResolvedModelFamily:
+    """Resolve OpenAI-style routes without letting vLLM fall back to public OpenAI."""
+    settings = {
+        constants.PROVIDER_OPENAI: provider.openai_config,
+        constants.PROVIDER_RHOAI_VLLM: provider.rhoai_vllm_config,
+        constants.PROVIDER_RHELAI_VLLM: provider.rhelai_vllm_config,
+    }[provider.type or ""]
+    url = settings.url if settings else provider.url
+    if provider.type in {constants.PROVIDER_RHOAI_VLLM, constants.PROVIDER_RHELAI_VLLM}:
+        endpoint = urlsplit(str(url)) if url else None
+        if (
+            endpoint is None
+            or endpoint.scheme not in {"http", "https"}
+            or not endpoint.hostname
+            or endpoint.hostname.rstrip(".") == "api.openai.com"
+        ):
+            raise ValueError(
+                f"Provider {provider.name!r} ({provider.type}) requires an explicit vLLM endpoint"
+            )
+    return ResolvedModelFamily(
+        name="openai",
+        expected_envs=(),
+        hosting="openai",
+        model=model_name,
+        base_url=str(url) if url else None,
+        api_key=provider.get_api_key(settings),
+    )
+
+
 def _validate_provider_types(providers: dict[str, ProviderConfig]) -> None:
     for name, provider in providers.items():
         match provider.type:
@@ -148,6 +181,55 @@ def _validate_provider_types(providers: dict[str, ProviderConfig]) -> None:
                 message = f"Provider {name!r} ({provider.type}) is not supported in this cutover"
                 logger.error("%s", message)
                 raise ValueError(message)
+
+
+def _model_endpoint(provider_type: str | None, family: ResolvedModelFamily) -> str:
+    """Find the model URL for bypass checks without changing SDK routing."""
+    if family.base_url:
+        return family.base_url
+    match provider_type, family.provider:
+        case constants.PROVIDER_OPENAI, _:
+            return "https://api.openai.com/v1"
+        case constants.PROVIDER_ANTHROPIC, _:
+            return os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
+        case constants.PROVIDER_BEDROCK, BedrockProviderParameters(region=region):
+            return os.getenv("ANTHROPIC_BEDROCK_BASE_URL") or (
+                f"https://bedrock-runtime.{region}.amazonaws.com"
+            )
+        case (
+            constants.PROVIDER_GOOGLE_VERTEX
+            | constants.PROVIDER_GOOGLE_VERTEX_ANTHROPIC,
+            VertexProviderParameters(region=region),
+        ):
+            override = (
+                os.getenv("ANTHROPIC_VERTEX_BASE_URL")
+                if provider_type == constants.PROVIDER_GOOGLE_VERTEX_ANTHROPIC
+                else None
+            )
+            prefix = "" if region in (None, "global") else f"{region}-"
+            return override or f"https://{prefix}aiplatform.googleapis.com"
+    return ""
+
+
+def _proxy_routing(
+    proxy: ProxyConfig | None, provider_type: str | None, family: ResolvedModelFamily
+) -> ProxyRouting | None:
+    """Apply the Service proxy unless the model destination is bypassed."""
+    if proxy is None or not proxy.proxy_url:
+        return None
+    if proxy.no_proxy_hosts:
+        host = urlsplit(_model_endpoint(provider_type, family)).hostname
+        if host and any(
+            host.rstrip(".").lower() == entry.strip().strip("[]").rstrip(".").lower()
+            for entry in proxy.no_proxy_hosts
+        ):
+            return None
+    return ProxyRouting(
+        proxy_url=proxy.proxy_url,
+        proxy_ca_cert_path=(
+            Path(proxy.proxy_ca_cert_path) if proxy.proxy_ca_cert_path else None
+        ),
+    )
 
 
 def initialize_agent_executors() -> dict[tuple[str, str], AgentExecutor]:
@@ -164,79 +246,79 @@ def initialize_agent_executors() -> dict[tuple[str, str], AgentExecutor]:
     # OLS provides tools explicitly and does not grant host filesystem or shell access.
     package_root = Path(__file__).resolve().parents[2]
     skills_dir = package_root / "skills"
-    if not skills_dir.is_dir():
-        skills_dir = package_root.parent / "skills"
     filesystem = DeepAgentsFilesystemPolicy(
         startup_input_dir=Path("."),
         artifacts_dir=config.executor_scratch_dir or Path("."),
         inherit_shell_env=False,
         # TODO: Enable host tools after moving execution into isolated per-conversation pods.
         allow_host_tools=False,
-        skills_dir=skills_dir,
+        skills_dir=(
+            skills_dir if skills_dir.is_dir() else package_root.parent / "skills"
+        ),
     )
-    executors: dict[tuple[str, str], AgentExecutor] = {}
-    for name, provider in providers.items():
-        for model_name, model in provider.models.items():
-            match provider.type:
-                case (
-                    constants.PROVIDER_OPENAI
-                    | constants.PROVIDER_RHOAI_VLLM
-                    | constants.PROVIDER_RHELAI_VLLM
-                ):
-                    settings = {
-                        constants.PROVIDER_OPENAI: provider.openai_config,
-                        constants.PROVIDER_RHOAI_VLLM: provider.rhoai_vllm_config,
-                        constants.PROVIDER_RHELAI_VLLM: provider.rhelai_vllm_config,
-                    }[provider.type]
-                    url = settings.url if settings else provider.url
-                    family = ResolvedModelFamily(
-                        name="openai",
-                        expected_envs=(),
-                        hosting="openai",
-                        model=model_name,
-                        base_url=str(url) if url else None,
-                        api_key=(settings.api_key if settings else None)
-                        or provider.get_credentials(),
-                    )
-                case constants.PROVIDER_ANTHROPIC:
-                    anthropic = provider.anthropic_config
-                    url = (anthropic.url if anthropic else None) or provider.url
-                    family = ResolvedModelFamily(
-                        name="anthropic",
-                        expected_envs=(),
-                        hosting="anthropic",
-                        model=model_name,
-                        base_url=str(url) if url else None,
-                        credentials=AnthropicCredentialSource(
-                            api_key=(anthropic.api_key if anthropic else None)
-                            or provider.credentials
-                            or "",
-                        ),
-                    )
-                case (
-                    constants.PROVIDER_GOOGLE_VERTEX
-                    | constants.PROVIDER_GOOGLE_VERTEX_ANTHROPIC
-                ):
-                    family = _vertex_family(name, provider, model_name)
-                case constants.PROVIDER_AZURE_OPENAI:
-                    family = _azure_family(name, provider, model_name)
-                case constants.PROVIDER_BEDROCK:
-                    family = _bedrock_family(provider, model_name)
-                case _:
-                    raise ValueError(
-                        f"No Base route mapping for provider {name!r} ({provider.type})"
-                    )
 
-            output_tokens = model.parameters.max_tokens_for_response
-            executors[name, model_name] = AgentExecutor(
-                mode="chat",
-                model_family=family,
-                filesystem=filesystem,
-                max_input_tokens=model.context_window_size - output_tokens,
-                max_output_tokens=output_tokens,
-                tool_output_redaction_enabled=config.ols_config.tool_output_redaction,
-                chat_config=chat_config,
-                approval_store=approval_store,
-                continuation_store=continuation_store,
-            )
+    def create_executor(route: tuple[str, str]) -> AgentExecutor:
+        name, model_name = route
+        provider = providers[name]
+        model = provider.models[model_name]
+        match provider.type:
+            case (
+                constants.PROVIDER_OPENAI
+                | constants.PROVIDER_RHOAI_VLLM
+                | constants.PROVIDER_RHELAI_VLLM
+            ):
+                family = _openai_family(provider, model_name)
+            case constants.PROVIDER_ANTHROPIC:
+                anthropic = provider.anthropic_config
+                url = (anthropic.url if anthropic else None) or provider.url
+                family = ResolvedModelFamily(
+                    name="anthropic",
+                    expected_envs=(),
+                    hosting="anthropic",
+                    model=model_name,
+                    base_url=str(url) if url else None,
+                    credentials=AnthropicCredentialSource(
+                        api_key=provider.get_api_key(anthropic) or "",
+                    ),
+                )
+            case (
+                constants.PROVIDER_GOOGLE_VERTEX
+                | constants.PROVIDER_GOOGLE_VERTEX_ANTHROPIC
+            ):
+                family = _vertex_family(name, provider, model_name)
+            case constants.PROVIDER_AZURE_OPENAI:
+                family = _azure_family(name, provider, model_name)
+            case constants.PROVIDER_BEDROCK:
+                family = _bedrock_family(provider, model_name)
+            case _:
+                raise ValueError(
+                    f"No Base route mapping for provider {name!r} ({provider.type})"
+                )
+        output_tokens = model.parameters.max_tokens_for_response
+        return AgentExecutor(
+            mode="chat",
+            model_family=replace(
+                family,
+                temperature=model.parameters.temperature,
+                proxy_routing=_proxy_routing(
+                    config.ols_config.proxy_config, provider.type, family
+                ),
+            ),
+            filesystem=filesystem,
+            max_input_tokens=model.context_window_size - output_tokens,
+            max_output_tokens=output_tokens,
+            tool_output_redaction_enabled=config.ols_config.tool_output_redaction,
+            chat_config=chat_config,
+            approval_store=approval_store,
+            continuation_store=continuation_store,
+        )
+
+    executors = {}
+    config.agent_executor_factories = {}
+    for name, provider in providers.items():
+        for model_name in provider.models:
+            route = (name, model_name)
+            executors[route] = create_executor(route)
+            if provider.credential_hot_reload:
+                config.agent_executor_factories[route] = partial(create_executor, route)
     return executors

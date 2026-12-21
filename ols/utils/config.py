@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 _TOOL_OUTPUT_RULES = MCP_RULES.compile()
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from io import TextIOBase
     from pathlib import Path
 
@@ -59,7 +60,17 @@ class AppConfig:
         self._tools_approval: Optional[config_model.ToolsApprovalConfig] = None
         self.executor_scratch_dir: Path | None = None
         self.agent_executors: dict[tuple[str, str], "AgentExecutor"] = {}
+        self.agent_executor_factories: dict[
+            tuple[str, str], Callable[[], AgentExecutor]
+        ] = {}
         self._cached_byok_embed_model: Any = None
+
+    def get_agent_executor(self, route: tuple[str, str]) -> AgentExecutor:
+        """Get the executor for a new query, refreshing credentials if enabled."""
+        factory = self.agent_executor_factories.get(route)
+        if factory is not None:
+            return factory()
+        return self.agent_executors[route]
 
     @property
     def llm_config(self) -> config_model.LLMProviders:

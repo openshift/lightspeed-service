@@ -16,7 +16,8 @@ spec:
         models:
           - name: gpt-4.1-mini
         name: rhelai_vllm
-        type: rhelai_vllm
+        # Historical CI lane ID; this fixture uses native OpenAI.
+        type: openai
   ols:
     defaultModel: gpt-4.1-mini
     defaultProvider: rhelai_vllm

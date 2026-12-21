@@ -7,6 +7,7 @@
 import json
 import re
 
+import httpx
 import pytest
 import requests
 
@@ -24,6 +25,7 @@ from tests.e2e.utils.adapt_ols_config import wait_for_olsconfig
 from tests.e2e.utils.constants import (
     BASIC_ENDPOINTS_TIMEOUT,
     CONVERSATION_ID,
+    LIVENESS_TIMEOUT,
     LLM_REST_API_TIMEOUT,
     NON_LLM_REST_API_TIMEOUT,
     OLS_USER_DATA_COLLECTION_INTERVAL_SHORT,
@@ -64,7 +66,7 @@ def test_liveness():
     """Test handler for /liveness REST API endpoint."""
     endpoint = "/liveness"
     with metrics_utils.RestAPICallCounterChecker(pytest.metrics_client, endpoint):
-        response = pytest.client.get(endpoint, timeout=BASIC_ENDPOINTS_TIMEOUT)
+        response = pytest.client.get(endpoint, timeout=LIVENESS_TIMEOUT)
         assert response.status_code == requests.codes.ok
         response_utils.check_content_type(response, "application/json")
         assert response.json() == {"alive": True}
@@ -429,14 +431,19 @@ def test_user_data_collection():
 @pytest.mark.cluster
 def test_http_header_redaction():
     """Test that sensitive HTTP headers are redacted from the logs."""
-    for header in HTTP_REQUEST_HEADERS_TO_REDACT:
+    for header in sorted(HTTP_REQUEST_HEADERS_TO_REDACT):
         endpoint = "/liveness"
         with metrics_utils.RestAPICallCounterChecker(pytest.metrics_client, endpoint):
-            response = pytest.client.get(
-                endpoint,
-                headers={f"{header}": "some_value"},
-                timeout=BASIC_ENDPOINTS_TIMEOUT,
-            )
+            try:
+                response = pytest.client.get(
+                    endpoint,
+                    headers={header: "some_value"},
+                    timeout=LIVENESS_TIMEOUT,
+                )
+            except httpx.ReadTimeout:
+                pytest.fail(
+                    f"GET {endpoint} hit a read timeout testing header {header!r}"
+                )
             assert response.status_code == requests.codes.ok
             response_utils.check_content_type(response, "application/json")
             assert response.json() == {"alive": True}

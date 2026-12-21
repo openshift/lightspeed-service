@@ -277,10 +277,20 @@ def test_model_parameters_temperature_rejects_negative_and_nonfinite_values() ->
             ModelParameters(temperature=temperature)
 
 
-def test_model_parameters_rejects_removed_temperature_supported() -> None:
-    """Reject obsolete capability flags instead of silently ignoring them."""
-    with pytest.raises(InvalidConfigurationError, match="temperature_supported"):
-        ModelParameters(temperature_supported=False)
+@pytest.mark.parametrize("temperature", [None, 0.0, 0.7])
+@pytest.mark.parametrize("legacy_flag", [False, True])
+def test_model_parameters_ignores_removed_temperature_supported(
+    caplog, temperature, legacy_flag
+) -> None:
+    """Warn about the obsolete flag without changing the requested temperature."""
+    parameters = ModelParameters.model_validate(
+        {"temperature_supported": legacy_flag, "temperature": temperature}
+    )
+    assert parameters.temperature == temperature
+    assert "temperature_supported" not in parameters.model_dump()
+    assert (
+        "Ignoring deprecated models[].parameters.temperature_supported" in caplog.text
+    )
 
 
 def test_model_config_preserves_configured_temperature() -> None:
@@ -333,44 +343,26 @@ def test_config_accepts_mcp_with_minimum_tool_budget_ratio():
 
 def test_model_config():
     """Test the ModelConfig model."""
-    model_config = ModelConfig(
-        name="test_name",
-        url="http://test_url/",
-        credentials_path="tests/config/secret/apitoken",
-        options={
-            "foo": 1,
-            "bar": 2,
-        },
-    )
-
-    assert model_config.name == "test_name"
-    assert str(model_config.url) == "http://test_url/"
-    assert model_config.credentials == "secret_key"
-    assert model_config.options == {
-        "foo": 1,
-        "bar": 2,
-    }
-
-    model_config = ModelConfig(name="a")
-    assert model_config.name == "a"
-    assert model_config.url is None
-    assert model_config.credentials is None
-    assert model_config.options is None
+    assert ModelConfig(name="test_name").name == "test_name"
 
 
-def test_model_config_path_to_secret_directory():
-    """Test the ModelConfig model."""
-    model_config = ModelConfig(
-        name="test_name",
-        url="http://test_url/",
-        credentials_path="tests/config/secret",
-        options={
-            "foo": 1,
-            "bar": 2,
-        },
-    )
+@pytest.mark.parametrize("options", [{"use_responses_api": False}, "invalid"])
+def test_model_config_ignores_legacy_options(options, caplog):
+    """Base chooses the API; legacy model options are not validated or stored."""
+    model = ModelConfig(name="test_name", options=options)
+    assert model.model_dump() == ModelConfig(name="test_name").model_dump()
+    assert "Ignoring deprecated models[].options" in caplog.text
 
-    assert model_config.credentials == "secret_key"
+
+def test_model_config_ignores_legacy_routing_fields(tmp_path, caplog):
+    """Legacy model URLs and secret paths cannot affect config loading."""
+    missing = str(tmp_path / "missing-secret")
+    model = ModelConfig(name="test_name", url="not-a-url", credentials_path=missing)
+    assert model.model_dump() == ModelConfig(name="test_name").model_dump()
+    assert "models[].url" in caplog.text
+    assert "models[].credentials_path" in caplog.text
+    assert missing not in caplog.text
+    assert "not-a-url" not in caplog.text
 
 
 def test_model_config_equality():
@@ -390,63 +382,10 @@ def test_model_config_equality():
     assert model_config_1 != other_value
 
 
-def test_model_config_no_options():
-    """Test the ModelConfig without options."""
-    ModelConfig(
-        name="test_name",
-        url="http://test.url",
-        credentials_path="tests/config/secret/apitoken",
-    )
-
-
-def test_model_config_validation_no_credentials_path():
-    """Test the ModelConfig model validation when path to credentials is not provided."""
-    model_config = ModelConfig(
-        name="test_name",
-        url="http://test.url",
-        credentials_path=None,
-    )
-    assert model_config.credentials is None
-
-
 def test_model_config_validation_empty_model():
     """Test the ModelConfig model validation when model is empty."""
     with pytest.raises(InvalidConfigurationError, match="model name is missing"):
         ModelConfig()
-
-
-def test_model_config_wrong_options():
-    """Test the ModelConfig model validation."""
-    with pytest.raises(ValidationError, match="Input should be a valid dictionary"):
-        ModelConfig(
-            name="test_name",
-            url="http://test.url",
-            credentials_path="tests/config/secret/apitoken",
-            options="not-dictionary",
-        )
-
-
-def test_model_config_wrong_option_key():
-    """Test the ModelConfig model validation."""
-    with pytest.raises(ValidationError, match="Input should be a valid string"):
-        ModelConfig(
-            name="test_name",
-            url="http://test.url",
-            credentials_path="tests/config/secret/apitoken",
-            options={
-                42: "answer",
-            },
-        )
-
-
-def test_model_config_validation_improper_url():
-    """Test the ModelConfig model validation when URL is incorrect."""
-    with pytest.raises(ValidationError, match="URL scheme should be 'http' or 'https'"):
-        ModelConfig(
-            name="test_name",
-            url="httpXXX://test.url",
-            credentials_path="tests/config/secret/apitoken",
-        )
 
 
 def test_model_config_higher_response_token():
@@ -514,8 +453,6 @@ def test_provider_config():
     assert provider_config.project_id == "test_project_id"
     assert len(provider_config.models) == 1
     assert provider_config.models["test_model_name"].name == "test_model_name"
-    assert str(provider_config.models["test_model_name"].url) == "http://test.url/"
-    assert provider_config.models["test_model_name"].credentials == "secret_key"
     assert (
         provider_config.models["test_model_name"].context_window_size
         == constants.DEFAULT_CONTEXT_WINDOW_SIZE
@@ -538,7 +475,6 @@ def test_provider_config():
     assert provider_config.openai_config is None
     assert provider_config.azure_config is None
     assert provider_config.watsonx_config is None
-    assert provider_config.tls_security_profile is None
 
     with pytest.raises(InvalidConfigurationError) as excinfo:
         ProviderConfig(
@@ -604,43 +540,13 @@ def test_provider_config_improper_path_to_secret():
     )
 
 
-def test_provider_config_with_tls_security_profile():
-    """Test the ProviderConfig model."""
-    provider_config = ProviderConfig(
-        {
-            "name": "test_name",
-            "type": "openai",
-            "url": "test_url",
-            "credentials_path": "tests/config/secret/apitoken",
-            "project_id": "test_project_id",
-            "models": [
-                {
-                    "name": "test_model_name",
-                    "url": "http://test.url/",
-                    "credentials_path": "tests/config/secret/apitoken",
-                }
-            ],
-            "tlsSecurityProfile": {
-                "type": "Custom",
-                "minTLSVersion": "VersionTLS13",
-                "ciphers": [
-                    "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
-                    "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
-                ],
-            },
-        }
-    )
-    assert provider_config.tls_security_profile is not None
-    assert provider_config.tls_security_profile.profile_type == "Custom"
-    assert provider_config.tls_security_profile.min_tls_version == "VersionTLS13"
-    assert (
-        "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
-        in provider_config.tls_security_profile.ciphers
-    )
-    assert (
-        "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
-        in provider_config.tls_security_profile.ciphers
-    )
+def test_provider_config_ignores_legacy_tls_profile(caplog):
+    """Legacy provider TLS settings are not validated or reported as active."""
+    data = {"name": "test", "type": "openai", "models": [{"name": "model"}]}
+    provider = ProviderConfig({**data, "tlsSecurityProfile": "invalid-legacy-value"})
+    assert provider.model_dump() == ProviderConfig(data).model_dump()
+    assert "Ignoring deprecated llm_providers[].tlsSecurityProfile" in caplog.text
+    assert "invalid-legacy-value" not in caplog.text
 
 
 def test_that_url_is_required_provider_parameter():
@@ -993,6 +899,189 @@ def test_provider_config_openai_unknown_parameters():
                 ],
             }
         )
+
+
+@pytest.mark.parametrize("hot_reload", [False, True])
+@pytest.mark.parametrize("specific", [False, True])
+@pytest.mark.parametrize("temperature", [None, 0.0, 0.25])
+def test_new_queries_refresh_executor_credentials(
+    tmp_path, monkeypatch, hot_reload, specific, temperature
+):
+    """Rebuild only opted-in executors, keeping the pending-response stores shared."""
+    from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
+
+    from ols.src.llms import agent_executors  # pylint: disable=import-outside-toplevel
+
+    generic = tmp_path / "generic"
+    generic.write_text("generic-before", encoding="utf-8")
+    override = tmp_path / "override"
+    override.write_text("specific-before", encoding="utf-8")
+    data = {
+        "name": "provider",
+        "type": "openai",
+        "credentials_path": str(generic),
+        "models": [{"name": "model"}],
+    }
+    if temperature is not None:
+        data["models"][0]["parameters"] = {"temperature": temperature}
+    if specific:
+        data["openai_config"] = {
+            "url": "https://api.openai.com/v1",
+            "credentials_path": str(override),
+        }
+    provider = ProviderConfig(data, credential_hot_reload=hot_reload)
+    monkeypatch.setattr(
+        type(agent_executors.config),
+        "llm_config",
+        property(lambda _config: SimpleNamespace(providers={"provider": provider})),
+    )
+    monkeypatch.setattr(agent_executors, "AgentExecutor", SimpleNamespace)
+    monkeypatch.setattr(agent_executors.config, "agent_executor_factories", {})
+    executors = agent_executors.initialize_agent_executors()
+    monkeypatch.setattr(agent_executors.config, "agent_executors", executors)
+    route = ("provider", "model")
+    first = agent_executors.config.get_agent_executor(route)
+    generic.write_text("generic-after", encoding="utf-8")
+    override.write_text("specific-after", encoding="utf-8")
+    second = agent_executors.config.get_agent_executor(route)
+    reply_executor = next(iter(executors.values()))
+    prefix = "specific" if specific else "generic"
+    assert (
+        first.model_family.temperature == second.model_family.temperature == temperature
+    )
+    assert first.model_family.api_key == f"{prefix}-before"
+    assert (
+        second.model_family.api_key == f"{prefix}-{'after' if hot_reload else 'before'}"
+    )
+    assert (second is not first) == hot_reload
+    assert (
+        second.approval_store is first.approval_store is reply_executor.approval_store
+    )
+    assert (
+        second.continuation_store
+        is first.continuation_store
+        is reply_executor.continuation_store
+    )
+
+    generic.unlink()
+    override.unlink()
+    after_read_failure = agent_executors.config.get_agent_executor(route)
+    assert after_read_failure.model_family.api_key == second.model_family.api_key
+
+
+def test_azure_hot_reload_keeps_latest_api_key(tmp_path):
+    """A read failure after rotation must not restore the startup key."""
+    secret = tmp_path / "key"
+    secret.write_text("before", encoding="utf-8")
+    provider = ProviderConfig(
+        {
+            "name": "azure",
+            "type": "azure_openai",
+            "azure_openai_config": {
+                "url": "https://azure.example",
+                "deployment_name": "model",
+                "credentials_path": str(secret),
+            },
+            "models": [{"name": "model"}],
+        },
+        credential_hot_reload=True,
+    )
+    secret.write_text("after", encoding="utf-8")
+    assert provider.get_azure_config().api_key == "after"
+    secret.unlink()
+    assert provider.get_azure_config().api_key == "after"
+
+
+def test_azure_hot_reload_keeps_complete_entra_generation(tmp_path):
+    """Use the last complete Entra credentials if any rotated file is missing."""
+    fields = ("tenant_id", "client_id", "client_secret")
+    for generation in ("before", "after"):
+        folder = tmp_path / generation
+        folder.mkdir()
+        for field in fields:
+            if generation == "before" or field != "client_secret":
+                (folder / field).write_text(f"{generation}-{field}", encoding="utf-8")
+    mount = tmp_path / "..data"
+    mount.symlink_to("before", target_is_directory=True)
+    for field in fields:
+        (tmp_path / field).symlink_to(f"..data/{field}")
+    provider = ProviderConfig(
+        {
+            "name": "azure",
+            "type": "azure_openai",
+            "azure_openai_config": {
+                "url": "https://azure.example",
+                "deployment_name": "model",
+                "credentials_path": str(tmp_path),
+            },
+            "models": [{"name": "model"}],
+        },
+        credential_hot_reload=True,
+    )
+    next_mount = tmp_path / "..data-next"
+    next_mount.symlink_to("after", target_is_directory=True)
+    next_mount.replace(mount)
+    azure = provider.get_azure_config()
+    assert tuple(getattr(azure, field) for field in fields) == tuple(
+        f"before-{field}" for field in fields
+    )
+    (tmp_path / "after" / "client_secret").write_text(
+        "after-client_secret", encoding="utf-8"
+    )
+    azure = provider.get_azure_config()
+    assert tuple(getattr(azure, field) for field in fields) == tuple(
+        f"after-{field}" for field in fields
+    )
+
+
+@pytest.mark.parametrize("provider_type", ["rhoai_vllm", "rhelai_vllm", "openai"])
+@pytest.mark.parametrize(
+    "url", [None, "https://api.openai.com/v1", "https://vllm.example/v1"]
+)
+def test_openai_family_requires_explicit_vllm_endpoint(provider_type, url):
+    """Only an actual OpenAI provider may use the public OpenAI default."""
+    from ols.src.llms.agent_executors import (
+        _openai_family,
+    )  # pylint: disable=import-outside-toplevel
+
+    provider = ProviderConfig(
+        {
+            "name": "test-provider",
+            "type": provider_type,
+            "url": url,
+            "credentials_path": "tests/config/secret/apitoken",
+            "models": [{"name": "test-model"}],
+        }
+    )
+    if provider_type != "openai" and url != "https://vllm.example/v1":
+        with pytest.raises(ValueError, match="requires an explicit vLLM endpoint"):
+            _openai_family(provider, "test-model")
+    else:
+        expected_url = str(provider.url) if provider.url else None
+        assert _openai_family(provider, "test-model").base_url == expected_url
+
+
+@pytest.mark.parametrize("provider_type", ["rhoai_vllm", "rhelai_vllm"])
+def test_vllm_route_uses_provider_specific_endpoint(provider_type):
+    """Apply the fail-closed check to the effective provider-specific URL."""
+    from ols.src.llms.agent_executors import (
+        _openai_family,
+    )  # pylint: disable=import-outside-toplevel
+
+    provider = ProviderConfig(
+        {
+            "name": "test-provider",
+            "type": provider_type,
+            "url": "https://api.openai.com/v1",
+            "credentials_path": "tests/config/secret/apitoken",
+            "models": [{"name": "test-model"}],
+            f"{provider_type}_config": {
+                "url": "https://vllm.example/v1",
+                "credentials_path": "tests/config/secret/apitoken",
+            },
+        }
+    )
+    assert _openai_family(provider, "test-model").base_url == "https://vllm.example/v1"
 
 
 def test_provider_config_rhoai_vllm_specific():
@@ -1503,20 +1592,6 @@ def test_llm_providers():
         .models["test_model_name"]
         .name  # pyright: ignore[reportIndexIssue]
         == "test_model_name"
-    )
-    assert (
-        str(
-            llm_providers.providers["test_provider_name"].models["test_model_name"].url
-        )  # pyright: ignore[reportIndexIssue]
-        == "http://test.url/"
-    )
-    assert (
-        llm_providers.providers[
-            "test_provider_name"
-        ]  # pyright: ignore[reportIndexIssue]
-        .models["test_model_name"]
-        .credentials
-        == "secret_key"
     )
 
     llm_providers = LLMProviders()
@@ -2890,24 +2965,6 @@ def test_config():
         .models["test_model_name"]
         .name
         == "test_model_name"
-    )
-    assert (
-        str(
-            config.llm_providers.providers[
-                "test_provider_name"
-            ]  # pyright: ignore[reportIndexIssue]
-            .models["test_model_name"]
-            .url
-        )
-        == "http://test_model_url/"
-    )
-    assert (
-        config.llm_providers.providers[
-            "test_provider_name"
-        ]  # pyright: ignore[reportIndexIssue]
-        .models["test_model_name"]
-        .credentials
-        == "secret_key"
     )
     assert config.ols_config.default_provider == "test_default_provider"
     assert config.ols_config.default_model == "test_default_model"

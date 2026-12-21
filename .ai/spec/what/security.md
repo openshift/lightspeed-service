@@ -91,15 +91,15 @@ The service must protect customer data, enforce transport-layer encryption, reda
 | `ols_config.tls_config.tls_certificate_path` | Path to the TLS certificate file for service endpoints |
 | `ols_config.tls_config.tls_key_path` | Path to the TLS private key file |
 | `ols_config.tls_config.tls_key_password_path` | Path to a file containing the private key password |
-| `ols_config.tls_security_profile.type` | TLS profile: `IntermediateType`, `ModernType`, or `Custom` |
-| `ols_config.tls_security_profile.minTLSVersion` | Minimum TLS version (e.g., `VersionTLS12`, `VersionTLS13`) |
-| `ols_config.tls_security_profile.ciphers` | List of allowed cipher suite names (Custom profile or subset of profile ciphers) |
+| `ols_config.tlsSecurityProfile.type` | TLS profile: `IntermediateType`, `ModernType`, or `Custom` |
+| `ols_config.tlsSecurityProfile.minTLSVersion` | Minimum TLS version (e.g., `VersionTLS12`, `VersionTLS13`) |
+| `ols_config.tlsSecurityProfile.ciphers` | List of allowed cipher suite names (Custom profile or subset of profile ciphers) |
 | `ols_config.query_filters[].name` | Human-readable name for a redaction filter |
 | `ols_config.query_filters[].pattern` | Regex pattern to match sensitive data |
 | `ols_config.query_filters[].replace_with` | Replacement string for matched data |
-| `llm_providers[].proxy_config.proxy_url` | HTTPS proxy URL for provider connections (falls back to `https_proxy`/`HTTPS_PROXY` env var) |
-| `llm_providers[].proxy_config.proxy_ca_cert_path` | CA certificate for the HTTPS proxy |
-| `llm_providers[].proxy_config.no_proxy_hosts` | List of hosts to bypass the proxy (falls back to `no_proxy` env var) |
+| `ols_config.proxy_config.proxy_url` | HTTP or HTTPS forward proxy URL for model requests (falls back to `https_proxy`/`HTTPS_PROXY` env var) |
+| `ols_config.proxy_config.proxy_ca_cert_path` | Path to a mounted PEM CA file for the HTTPS proxy connection only |
+| `ols_config.proxy_config.no_proxy_hosts` | Exact destination hostnames to bypass the explicit Service proxy (defaults from `no_proxy`; matching is case-insensitive) |
 | `llm_providers[].credentials_path` | Path to directory or file containing provider credentials |
 | `mcp_servers.servers[].headers` | Map of header names to file paths, `kubernetes`, or `client` |
 | `ols_config.tools_approval.approval_type` | Approval strategy: `never`, `always`, or `tool_annotations` |

@@ -53,7 +53,7 @@ def llm_is_ready() -> bool:
         model = config.ols_config.default_model
         if provider is None or model is None:
             raise ValueError("No default provider and model configured")
-        agent = config.agent_executors[provider, model]
+        agent = config.get_agent_executor((provider, model))
 
         async def probe() -> ResultEvent:
             return await agent.batch_query(

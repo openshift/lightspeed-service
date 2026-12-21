@@ -29,8 +29,6 @@ class ConfigStatus(BaseModel):
     query_redactor_enabled: bool
     query_filter_count: int
 
-    providers_with_tls_config: list[str]
-
     mcp_servers: dict[str, str]
 
     quota_management_enabled: bool
@@ -75,12 +73,6 @@ def extract_config_status(cfg: Config) -> ConfigStatus:
     )
     query_filter_count = len(ols_cfg.query_filters) if ols_cfg.query_filters else 0
 
-    providers_with_tls_config = [
-        name
-        for name, p in llm_cfg.providers.items()
-        if p.tls_security_profile and p.tls_security_profile.profile_type
-    ]
-
     mcp_servers = {
         s.name: s.url.split("://")[0] if "://" in s.url else "http"
         for s in mcp_cfg.servers
@@ -104,7 +96,6 @@ def extract_config_status(cfg: Config) -> ConfigStatus:
         rag_indexes=rag_indexes,
         query_redactor_enabled=query_redactor_enabled,
         query_filter_count=query_filter_count,
-        providers_with_tls_config=providers_with_tls_config,
         mcp_servers=mcp_servers,
         quota_management_enabled=quota_management_enabled,
         token_history_enabled=token_history_enabled,
