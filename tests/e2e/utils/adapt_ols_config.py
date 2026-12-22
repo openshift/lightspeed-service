@@ -39,7 +39,7 @@ def apply_olsconfig(
         crd_yml_file = f"tests/config/operator_install/{crd_yml_name}.yaml"
         print(f"Applying olsconfig CR from {crd_yml_name}.yaml")
         substitute_environment = "rhoai_vllm_lseval" in crd_yml_file
-        if substitute_environment and not os.environ.get("KSVC_URL"):
+        if "rhoai_vllm_lseval" in crd_yml_file and not os.environ.get("KSVC_URL"):
             raise RuntimeError(
                 "KSVC_URL environment variable is not set; "
                 "required for rhoai_vllm_lseval CR template"
@@ -65,11 +65,16 @@ def apply_olsconfig(
                 "tests/config/operator_install/"
                 f"olsconfig.crd.{ols_config_suffix}.yaml"
             )
+        is_litellm = ols_config_suffix == "litellm"
+        if is_litellm:
+            for key in ("LITELLM_BASE_URL", "LITELLM_ANTHROPIC_BASE_URL"):
+                if not os.environ.get(key):
+                    raise RuntimeError(f"{key} is required for the LiteLLM CR template")
         apply_e2e_olsconfig(
             crd_yml_file,
             operation,
             suffix=ols_config_suffix,
-            substitute_environment=False,
+            substitute_environment=is_litellm,
             ignore_existing_resource=False,
         )
     print("OLSConfig CR applied successfully")

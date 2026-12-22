@@ -91,6 +91,46 @@ def test_must_gather_skips_absent_resource_types(
     assert (cluster_dir / "podlogs" / "healthy-server.log").read_text() == "safe logs"
 
 
+def test_must_gather_omits_route_private_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Retain route diagnostics without serializing private key material."""
+    monkeypatch.setenv("ARTIFACT_DIR", str(tmp_path))
+    monkeypatch.setenv("SUITE_ID", "litellm")
+    route = {
+        "metadata": {
+            "annotations": {
+                "kubectl.kubernetes.io/last-applied-configuration": "private-key-copy",
+                "diagnostic": "keep-me",
+            },
+        },
+        "spec": {
+            "host": "litellm.example.test",
+            "tls": {
+                "termination": "edge",
+                "key": "private-key",
+                "certificate": "public-cert",
+            },
+        },
+    }
+    monkeypatch.setattr(
+        gather_module.cluster_api,
+        "read_resource",
+        lambda resource: {"items": [route] if resource == "route" else []},
+    )
+    monkeypatch.setattr(gather_module.cluster_utils, "get_running_pods", list)
+
+    gather_module.must_gather()
+
+    dump = (tmp_path / "litellm" / "cluster" / "routes.yaml").read_text()
+    assert "private-key" not in dump
+    assert "last-applied-configuration" not in dump
+    assert "litellm.example.test" in dump
+    assert "termination: edge" in dump
+    assert "public-cert" in dump
+    assert "keep-me" in dump
+
+
 def test_must_gather_propagates_resource_authorization_errors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

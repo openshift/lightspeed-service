@@ -17,6 +17,29 @@ and [configuration reference](../../.ai/spec/what/config.md) for supported route
    credential precedence, defaults, and overrides. Use deployed tests to verify
    the effective route; a lane name alone does not establish coverage.
 
+## LiteLLM: validated configurations
+
+LiteLLM is a proxy, not a separate Service provider type. Select the existing
+provider type and base URL for the protocol Service uses to reach the proxy:
+
+| Service provider type | Base URL | Protocol | Validated upstream model |
+| --- | --- | --- | --- |
+| `openai` | `https://<proxy>/v1` | OpenAI Chat Completions (`/v1/chat/completions`) | `gpt-6-luna` |
+| `anthropic` | `https://<proxy>` | Native Anthropic Messages (`/v1/messages`) | `claude-sonnet-5-5` |
+
+Configure the Service model name to match the alias exposed by LiteLLM. CI uses
+`ci-openai` and `ci-claude`; those names are examples, not requirements.
+
+Both configurations passed live Konflux tests for tool calling, RAG, and
+conversation history over HTTP and SSE. These results cover only the models and
+routes above. Sandbox also validated Gemini behind LiteLLM through the
+OpenAI-compatible Chat Completions route. That is Sandbox evidence; this
+Service run did not test Gemini.
+
+[OLS-3549](https://issues.redhat.com/browse/OLS-3549) reports that
+`response_format` can suppress tool calls. The LiteLLM tests did not exercise
+`response_format` together with tools, so do not assume that combination works.
+
 ## Execution settings
 
 - `models[].parameters.temperature` is optional. Service forwards explicit values,

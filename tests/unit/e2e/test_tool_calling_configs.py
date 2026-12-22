@@ -146,6 +146,7 @@ def test_pr_ci_bootstrap_covers_combined_cr_providers() -> None:
     script = (REPO_ROOT / "tests" / "scripts" / "test-e2e-cluster.sh").read_text(
         encoding="utf-8"
     )
+    script = script.split("function run_suites()", maxsplit=1)[1]
     providers_match = re.search(r'E2E_MATRIX_CREDENTIAL_PROVIDERS="([^"]+)"', script)
     key_paths_match = re.search(r'E2E_MATRIX_CREDENTIAL_KEY_PATHS="([^"]+)"', script)
     assert providers_match is not None, "bootstrap provider list is missing"

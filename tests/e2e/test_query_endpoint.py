@@ -392,6 +392,7 @@ def test_query_filter() -> None:
         assert "bar" not in response_words
 
 
+@pytest.mark.litellm_smoke
 @retry(max_attempts=3, wait_between_runs=10)
 def test_conversation_history() -> None:
     """Ensure conversations include previous query history."""

@@ -16,6 +16,16 @@ from tests.e2e.utils import cluster_api
 from tests.e2e.utils.cluster import PodNotFoundError
 
 
+def _redact_route_keys(resources: dict) -> None:
+    """Strip TLS private keys and cached Route manifests from artifacts."""
+    for route in resources.get("items", []):
+        (route.get("spec", {}).get("tls") or {}).pop("key", None)
+        # Client-side apply can store a second copy of the original spec.
+        (route.get("metadata", {}).get("annotations") or {}).pop(
+            "kubectl.kubernetes.io/last-applied-configuration", None
+        )
+
+
 def must_gather() -> None:
     """Collect logs and state from the test namespace."""
     artifact_dir = os.environ.get("ARTIFACT_DIR")
@@ -43,6 +53,8 @@ def must_gather() -> None:
         except (NotFoundError, ResourceNotFoundError):
             print(f"Resource type {resource} not found on cluster, skipping")
             continue
+        if resource == "route":
+            _redact_route_keys(resources)
         (cluster_dir / filename).write_text(yaml.safe_dump(resources), encoding="utf-8")
     pod_logs_dir = cluster_dir / "podlogs"
     pod_logs_dir.mkdir(exist_ok=True)
