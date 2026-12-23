@@ -14,7 +14,6 @@ EXPECTED_MISSING=(
 
     # Transitive deps resolved differently by uv export vs uv pip compile
     # (extras, conditional markers, RHOAI overrides)
-    cloudpickle
     httpx2_jsfetch
 )
 

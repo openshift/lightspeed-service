@@ -67,7 +67,7 @@ Konflux installs from these generated requirements, not `uv.lock`. The verificat
 
 ## Configuration
 
-**`.konflux/profiles.toml`** defines the build profile (RHOAI index URL, target Python version and platforms, Tekton files, bootstrap packages, optional extras, and output suffix). The CPU profile currently uses the RHOAI 3.5 CPU UBI9 index and writes unsuffixed output files.
+**`.konflux/profiles.toml`** defines the build profile (RHOAI index URL, target Python version and platforms, Tekton files, bootstrap packages, optional extras, and output suffix). The CPU profile currently uses the RHOAI 3.6 CPU UBI9 index and writes unsuffixed output files.
 
 **`.konflux/requirements.overrides.txt`** supplies manual version pins or constraints to uv during resolution. Use it for compatibility constraints or security fixes, including versions that require a PyPI fallback when the RHOAI index does not provide a suitable version. The resolver does not generate automatic overrides.
 

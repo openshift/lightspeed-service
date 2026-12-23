@@ -1,63 +1,26 @@
---index-url https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.5/cpu-ubi9/simple/
-docutils==0.23 \
-    --hash=sha256:c85458d0577b620a79e3de556932784e7d984ccf7e343888cc3ea5b1c07bd55d
-dunamai==1.26.5 \
-    --hash=sha256:ea46f2486c336ffa44b8f50a61315fc2fa99990101e431b1e171256728efe9d9
+--index-url https://packages.redhat.com/api/pypi/public-rhai/rhoai/3.6/cpu-ubi9/simple/
 hatch-fancy-pypi-readme==25.1.0 \
-    --hash=sha256:e31ea879e1fa44b83696ccbc1a963589680e45ca1ef07ec366dda8a83b904cbb
+    --hash=sha256:e2c4148ee6bc55960c03a63d74dbad060d286e0499463653a701ba2233f08494
 hatchling==1.33.0 \
-    --hash=sha256:d6d12379e860b8dcc1f95ae761b437a713423149e3618a2de94380349ee78e82
-id==1.6.1 \
-    --hash=sha256:3f4a43fb81cb81270c5548354755e6bcde963991315b969a72ca10bbd70f803c
-jaraco-classes==3.4.0 \
-    --hash=sha256:a3a5e90471e6c5ed672a220829b2f7f3457f7af29965dc588b0cd65b1948b0bd
-jaraco-context==6.1.2 \
-    --hash=sha256:944b4359562203e6e229d6dbe340d0e4fdd393f21976398f257b7529f398c514
-jaraco-functools==4.6.0 \
-    --hash=sha256:6e564e043110e9b49836ba7a2e17732f2545ec4c0887a1e535d3ad927c48904d
-jeepney==0.9.0 \
-    --hash=sha256:963dd065a43c4ac8dfca2182773556a4551353a9b8b6e52906a5d0dd004cdb99
-keyring==25.7.0 \
-    --hash=sha256:5c7289b93631ec7bea9b09fca9452e82569df303fc30d5b14152dc2b22e71290
+    --hash=sha256:39755e381c5f68cfd2e0d8f4ccffd91351ce593958c8ef4d25307ef101383dc3
 maturin==1.16.0 \
-    --hash=sha256:41253aea257ade25c63cadac784185d7bfdd8b826a81a1effff7a4ffe1d7c413 \
-    --hash=sha256:bb5ba82609bf43604b662bf777d23ee0d6a7b9d2d4696a736b5df9c6575fd566
-more-itertools==11.1.0 \
-    --hash=sha256:c77430ea1c1d303f2fd19520f7065710bc918d3a53f80e36a2c5c8a86e5570b3
-nh3==0.3.6 \
-    --hash=sha256:23ef1e4c97b90d7eb87f665f953be41a410dcc9a5be17513f65a2bcd5bd6613f \
-    --hash=sha256:ab3e567f4866cad347e56bdf2c414f3e01789ae6fc50a3b4da39fd3338c5e549
+    --hash=sha256:38124e9549646c4b342bf416b36cef80cf60816482bf14da7681222f6e96eebc \
+    --hash=sha256:a8e2952d7ac923d562f8cce6f8c1202678883f54c2483fc8e1a535341ca2324a
 pathspec==1.1.1 \
-    --hash=sha256:46a9e813171074dccd3cc765ee3f297fa95900dd0ad9602a3e7fb2f0c5cf20af
-pdm-backend==2.4.9 \
-    --hash=sha256:b61a1ce50684280867ee6616a295a91ed8e174d973a5b0830dccf51f18ddcb38
-pkginfo==1.12.1.2 \
-    --hash=sha256:b7684d1f996f3eb4f1d3eae4f7e05ed01ef77c66ec30436ceb43799dda796dfb
-pluggy==1.6.0 \
-    --hash=sha256:081e3f98c82c418e736365495ff07514f4e9222f88897e8597dfd482fd4dea25
-readme-renderer==45.0 \
-    --hash=sha256:179744b9cfbc5b4b375aa1a830e4b2297a6d300dd763c77fce440d2a78bc2fb0
-rfc3986==2.0.0 \
-    --hash=sha256:8e4bae02b25cfe934cce1b13975c53b4a700db7c4e0ef6b3898dec026b5d64bc
-secretstorage==3.5.0 \
-    --hash=sha256:666f27220ad99d4ba25669ff3487db2ce0bff6a53c4ddf14a38c38cf5a6e1a4a
-setuptools-scm==10.2.0 \
-    --hash=sha256:2178808880109b93cd53190cb588e4e7e274c214317e62d99193744a9fbef821
-trove-classifiers==2026.6.1.19 \
-    --hash=sha256:28073186e891d5668b8292969088eec9fa064e9e1998fa2d870ffeea05b48c9e
-twine==6.2.0 \
-    --hash=sha256:8e82cb29f9f873a06393624243225e0313852d8aea9d7e73fd4b783d86cc85dc
-uv==0.13.5 \
-    --hash=sha256:4cb2073cd36422c1e798a6078a00d9a008431216f824ce2d7feb2913b877126f \
-    --hash=sha256:bb0c8e0aa0d46755cd5b4cf5dd97914ecd55d1f8952f4f11cf87438bfec2c72c
-uv-build==0.11.29 \
-    --hash=sha256:8a698dd58ec5b7e9c91165de5f43798575bc466ec334e3f93734a4df876ea7e6 \
-    --hash=sha256:d00fb39395b6814d457420a2d27fb1513976d5c85aaf986f81843b79c6cddacb
-uv-dynamic-versioning==0.14.1 \
-    --hash=sha256:a7cc03f8c3bd13f17c460f8ee0a236c23ff2608ae839cf66c6f01680ed8762ee
-vcs-versioning==2.2.2 \
-    --hash=sha256:67bfdf355672b62d402f42a03e025d7cdfdbd4eb3cbb51d390aa02a11b24f6c4
+    --hash=sha256:b28884aaadb4c4ed86d647066fb867069d28d6fc981277897eafcab82d911d7d
+pdm-backend==2.5.0 \
+    --hash=sha256:5b4ea9c172af2947f34e76dd0df6e58cc1fce261f163dd71f467ed43331374e2
+pluggy==1.7.0 \
+    --hash=sha256:8c98a99ed52fae71bd3a7f020036b2a2b70b116f1ebe2d2915a9421331073a5d
+trove-classifiers==2026.9.21.13 \
+    --hash=sha256:4fbc74ca66a3bbfaf3a3aff818f24eb998936943eae7c547017e903941a6b41d
+uv==0.14.0 \
+    --hash=sha256:64a6a5ff10fccf8ebf79c6bf5c616bb63785d35eeeb1af54d0fe0db2be48fa12 \
+    --hash=sha256:86391a1d907dcb762a7dbb7ec8d280003beaacff52b6374a0b021570b040dc7e
+uv-build==0.11.33 \
+    --hash=sha256:1af5a1408952ffcc02c6717a437c96d5b3389a54f741303ff6a30633d6789b85 \
+    --hash=sha256:7f59d2f58a40dfb39b6729d68308714791301b65711c6b0b8876f324d1874416
 versioneer==0.30 \
-    --hash=sha256:80a84ae6226ca1c52c365bd9cd47562ed6df4608462250fcebd77b4e9bd355ed
-wheel==0.47.0 \
-    --hash=sha256:4d257e492750accebd41145b357afd5d5799dac67883bd6b8a2a5de8131da9fd
+    --hash=sha256:89276c146a568788d2bf8bf9077e0b7e5d224277e8e5840171be07ce99f2757c
+wheel==0.48.0 \
+    --hash=sha256:c6d4bd2d0224ddba5b3b3d773566bffe64b9be5cf956be3e5223757ffa6e16f1
