@@ -15,7 +15,13 @@ from lightspeed_agent_core.execution_types import (
     ToolResultEvent,
 )
 from lightspeed_agent_core.providers.token_usage import InvocationUsage
+from lightspeed_agent_core.telemetry.tracing import (
+    observe_invocation,
+    record_invocation_usage,
+)
 from llama_index.core.retrievers import BaseRetriever
+from opentelemetry import context as otel_context
+from opentelemetry.trace import StatusCode
 
 from ols import config, constants
 from ols.app.models.models import (
@@ -311,6 +317,8 @@ class DocsSummarizer(QueryHelper):
                 stream_agent(
                     executor=config.get_agent_executor(self._route),
                     request=options,
+                    model=config.get_resolved_model(self._route),
+                    conversation_id=conversation_id,
                 )
             ) as events:
                 async for event in events:
@@ -364,9 +372,32 @@ class DocsSummarizer(QueryHelper):
         async with self._prepare_request(
             query, rag_retriever, user_id, conversation_id, skip_user_id_check
         ) as options:
-            result = await config.get_agent_executor(self._route).batch_query(
-                request=options, on_event=collect_tool_event
-            )
+            executor = config.get_agent_executor(self._route)
+            with observe_invocation(
+                config.get_resolved_model(self._route),
+                correlation=(
+                    {"gen_ai.conversation.id": conversation_id}
+                    if conversation_id
+                    else None
+                ),
+            ) as (span, context):
+                token = otel_context.attach(context)
+                try:
+                    result = await executor.batch_query(
+                        request=options, on_event=collect_tool_event
+                    )
+                except Exception as exc:
+                    span.set_attribute("error.type", type(exc).__name__)
+                    span.set_status(StatusCode.ERROR)
+                    raise
+                finally:
+                    otel_context.detach(token)
+                record_invocation_usage(
+                    span,
+                    input_tokens=result.input_tokens,
+                    output_tokens=result.output_tokens,
+                    reasoning_tokens=result.reasoning_tokens,
+                )
             tool_names: dict[str, str] = {}
             tool_calls = []
             tool_results = []

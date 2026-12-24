@@ -295,15 +295,17 @@ def initialize_agent_executors() -> dict[tuple[str, str], AgentExecutor]:
                     f"No Base route mapping for provider {name!r} ({provider.type})"
                 )
         output_tokens = model.parameters.max_tokens_for_response
+        resolved = replace(
+            family,
+            temperature=model.parameters.temperature,
+            proxy_routing=_proxy_routing(
+                config.ols_config.proxy_config, provider.type, family
+            ),
+        )
+        config.agent_executor_models[route] = resolved.model or model_name
         return AgentExecutor(
             mode="chat",
-            model_family=replace(
-                family,
-                temperature=model.parameters.temperature,
-                proxy_routing=_proxy_routing(
-                    config.ols_config.proxy_config, provider.type, family
-                ),
-            ),
+            model_family=resolved,
             filesystem=filesystem,
             context_window=model.context_window_size,
             max_output_tokens=output_tokens,
@@ -315,6 +317,7 @@ def initialize_agent_executors() -> dict[tuple[str, str], AgentExecutor]:
 
     executors = {}
     config.agent_executor_factories = {}
+    config.agent_executor_models = {}
     for name, provider in providers.items():
         for model_name in provider.models:
             route = (name, model_name)

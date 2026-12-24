@@ -10,6 +10,7 @@ from lightspeed_agent_core.execution_types import (
     ContinuationRequestedEvent,
     HistoryCompressionEndEvent,
     HistoryCompressionStartEvent,
+    ProviderEvent,
     ProviderQueryOptions,
     ResultEvent,
     SkillLoadStartedEvent,
@@ -19,6 +20,12 @@ from lightspeed_agent_core.execution_types import (
     ToolResultEvent,
 )
 from lightspeed_agent_core.executor import AgentExecutor, MissingResultError
+from lightspeed_agent_core.telemetry.tracing import (
+    observe_invocation,
+    record_invocation_usage,
+)
+from opentelemetry import context as otel_context
+from opentelemetry.trace import StatusCode
 
 from ols.app.models.models import RagChunk, StreamChunkType, StreamedChunk, TokenCounter
 
@@ -73,10 +80,19 @@ async def stream_agent(  # noqa: C901
     *,
     executor: AgentExecutor,
     request: ProviderQueryOptions,
+    model: str,
+    conversation_id: str | None = None,
 ) -> AsyncGenerator[StreamedChunk, None]:
     """Stream the Base executor without replaying the terminal answer."""
     tool_names: dict[str, str] = {}
-    async with aclosing(executor.streaming_query(request=request)) as events:
+    async with aclosing(
+        _observed_query_events(
+            executor=executor,
+            request=request,
+            model=model,
+            conversation_id=conversation_id,
+        )
+    ) as events:
         async for event in events:
             match event:
                 case StreamTextEvent(text=text):
@@ -141,3 +157,58 @@ async def stream_agent(  # noqa: C901
                     return
 
     raise MissingResultError("Base stream ended without a terminal result")
+
+
+async def _observed_query_events(
+    *,
+    executor: AgentExecutor,
+    request: ProviderQueryOptions,
+    model: str,
+    conversation_id: str | None,
+) -> AsyncGenerator[ProviderEvent, None]:
+    """Keep the invocation current during Base execution, not during SSE handling."""
+    with observe_invocation(
+        model,
+        correlation=(
+            {"gen_ai.conversation.id": conversation_id} if conversation_id else None
+        ),
+    ) as (span, context):
+        events = executor.streaming_query(request=request)
+        seen_result = False
+        try:
+            while True:
+                token = otel_context.attach(context)
+                try:
+                    event = await anext(events)
+                except StopAsyncIteration:
+                    # stream_agent raises MissingResultError once the generator
+                    # ends; record it here while the span is still open.
+                    if not seen_result:
+                        span.set_attribute("error.type", MissingResultError.__name__)
+                        span.set_status(StatusCode.ERROR)
+                    break
+                finally:
+                    otel_context.detach(token)
+                if isinstance(event, ResultEvent):
+                    seen_result = True
+                    record_invocation_usage(
+                        span,
+                        input_tokens=event.input_tokens,
+                        output_tokens=event.output_tokens,
+                        reasoning_tokens=event.reasoning_tokens,
+                    )
+                yield event
+        except Exception as exc:
+            span.set_attribute("error.type", type(exc).__name__)
+            span.set_status(StatusCode.ERROR)
+            raise
+        finally:
+            token = otel_context.attach(context)
+            try:
+                await events.aclose()
+            except Exception as exc:
+                span.set_attribute("error.type", type(exc).__name__)
+                span.set_status(StatusCode.ERROR)
+                raise
+            finally:
+                otel_context.detach(token)

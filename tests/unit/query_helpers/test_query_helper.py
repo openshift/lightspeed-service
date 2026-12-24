@@ -1,5 +1,6 @@
 """Unit tests for query helper class."""
 
+from collections.abc import AsyncIterator
 from unittest.mock import Mock
 
 import pytest
@@ -10,6 +11,13 @@ from lightspeed_agent_core.execution_types import (
     ResultEvent,
     StreamTextEvent,
 )
+from lightspeed_agent_core.executor import MissingResultError
+from lightspeed_agent_core.telemetry import tracing
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from ols import config
 from ols.app.models.models import StreamChunkType
@@ -126,7 +134,12 @@ async def test_stream_forwards_continuation_without_replaying_result():
         )
 
     executor = Mock(streaming_query=Mock(return_value=events()))
-    chunks = [chunk async for chunk in stream_agent(executor=executor, request=request)]
+    chunks = [
+        chunk
+        async for chunk in stream_agent(
+            executor=executor, request=request, model="model"
+        )
+    ]
     executor.streaming_query.assert_called_once_with(request=request)
     assert [chunk.type for chunk in chunks] == [
         StreamChunkType.CONTINUATION_REQUIRED,
@@ -139,3 +152,75 @@ async def test_stream_forwards_continuation_without_replaying_result():
     assert chunks[2].data["truncated"] is True
     assert chunks[2].data["compacted_history"] is None
     assert [chunk.text for chunk in chunks[2].data["rag_chunks"]] == ["used text"]
+
+
+@pytest.mark.asyncio
+async def test_stream_agent_creates_content_free_invocation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Base runs under a correlated invocation without exposing request content."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(tracing, "get_tracer", lambda: provider.get_tracer("base"))
+    tracer = provider.get_tracer("service")
+
+    async def events() -> AsyncIterator[StreamTextEvent | ResultEvent]:
+        with tracer.start_as_current_span("chat resolved-model"):
+            pass
+        yield StreamTextEvent(text="private answer")
+        yield ResultEvent(text="private answer", input_tokens=8, output_tokens=3)
+
+    executor = Mock(streaming_query=Mock(return_value=events()))
+    with tracer.start_as_current_span("request.lifecycle") as request_span:
+        chunks = []
+        async for chunk in stream_agent(
+            executor=executor,
+            request=_request(),
+            model="resolved-model",
+            conversation_id="conversation",
+        ):
+            assert trace.get_current_span() is request_span
+            chunks.append(chunk)
+
+    child, invocation, parent = exporter.get_finished_spans()
+    assert child.parent == invocation.context
+    assert invocation.parent == parent.context
+    assert invocation.name == "invoke_agent"
+    assert invocation.attributes == {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.request.model": "resolved-model",
+        "gen_ai.conversation.id": "conversation",
+        "gen_ai.usage.input_tokens": 8,
+        "gen_ai.usage.output_tokens": 3,
+    }
+    assert [chunk.type for chunk in chunks] == [
+        StreamChunkType.TEXT,
+        StreamChunkType.END,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_stream_without_result_marks_invocation_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stream that exhausts without a result records MissingResultError on the span."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(tracing, "get_tracer", lambda: provider.get_tracer("base"))
+
+    async def events() -> AsyncIterator[StreamTextEvent]:
+        yield StreamTextEvent(text="partial")
+
+    executor = Mock(streaming_query=Mock(return_value=events()))
+    with pytest.raises(MissingResultError):
+        async for _chunk in stream_agent(
+            executor=executor, request=_request(), model="resolved-model"
+        ):
+            pass
+
+    (invocation,) = exporter.get_finished_spans()
+    assert invocation.name == "invoke_agent"
+    assert invocation.attributes["error.type"] == "MissingResultError"
+    assert invocation.status.status_code is StatusCode.ERROR

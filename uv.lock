@@ -2032,7 +2032,7 @@ wheels = [
 
 [[package]]
 name = "lightspeed-agent-base"
-version = "0.1.4"
+version = "0.1.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -2043,6 +2043,7 @@ dependencies = [
     { name = "deepagents" },
     { name = "google-auth" },
     { name = "httpx" },
+    { name = "ibm-watsonx-ai" },
     { name = "jsonschema" },
     { name = "langchain" },
     { name = "langchain-anthropic" },
@@ -2050,6 +2051,7 @@ dependencies = [
     { name = "langchain-core" },
     { name = "langchain-google-genai" },
     { name = "langchain-google-vertexai" },
+    { name = "langchain-ibm" },
     { name = "langchain-mcp-adapters" },
     { name = "langchain-openai" },
     { name = "langgraph" },
@@ -2059,7 +2061,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "referencing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/15/a198255413179bcba44bc9f3d3f688433eb2de93f7775cde7e4a78a23839/lightspeed_agent_base-0.1.4.tar.gz", hash = "sha256:70dad49ff0fa5f4f2c5c77054626e0b3e5bc04e3361b6a3ddca3f803b55f4bb5", size = 453500, upload-time = "2026-12-21T14:40:19.312Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f7/a7/97d216f0404102ace2737790ac2b38c4707913347cdfb6ef3b50eb755e67/lightspeed_agent_base-0.1.5.tar.gz", hash = "sha256:002aa540b0d3ea0f1c3c5542e1de878cb89bd7c30a48e65c8e7adc73c0e0a82f", size = 473881, upload-time = "2026-12-22T16:29:37.786Z" }
 
 [[package]]
 name = "linkify-it-py"
@@ -2714,7 +2716,7 @@ requires-dist = [
     { name = "langchain-ibm", specifier = ">=0.3.2" },
     { name = "langchain-mcp-adapters", specifier = ">=0.2.1" },
     { name = "langchain-openai", specifier = ">=1.3.0" },
-    { name = "lightspeed-agent-base", specifier = "==0.1.4" },
+    { name = "lightspeed-agent-base", specifier = "==0.1.5" },
     { name = "llama-index", specifier = ">=0.12.25" },
     { name = "llama-index-core", specifier = ">=0.12.44" },
     { name = "llama-index-embeddings-huggingface", specifier = ">=0.4.0" },
