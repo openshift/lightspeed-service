@@ -1,0 +1,111 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: ci-scope-detector
+spec:
+  description: Classify a component's PR diff; failures always run cluster tests.
+  params:
+    - name: SNAPSHOT
+      type: string
+    - name: component-name
+      type: string
+      description: Select the component belonging to this repository from a multi-component snapshot.
+    - name: target-branch
+      type: string
+      default: main
+    - name: allowlist
+      type: string
+      default: |-
+        .konflux/requirements*.txt
+        .konflux/rpms.in.yaml
+        uv.lock
+        pyproject.toml
+  results:
+    - name: tier
+      description: docs-only, build-only, or full
+    - name: run-cluster-tests
+      description: Whether cluster provisioning is needed
+    - name: reason
+      description: Explanation of the classification
+  steps:
+    - name: detect
+      image: quay.io/konflux-qe-incubator/konflux-qe-tools:latest
+      env:
+        - name: SNAPSHOT
+          value: $(params.SNAPSHOT)
+        - name: COMPONENT_NAME
+          value: $(params.component-name)
+        - name: TARGET_BRANCH
+          value: $(params.target-branch)
+        - name: ALLOWLIST
+          value: $(params.allowlist)
+        - name: TIER_PATH
+          value: $(results.tier.path)
+        - name: RUN_PATH
+          value: $(results.run-cluster-tests.path)
+        - name: REASON_PATH
+          value: $(results.reason.path)
+      script: |
+        #!/usr/bin/env bash
+        set -uo pipefail
+        emit() {
+          printf '%s' "$1" > "$TIER_PATH"
+          printf '%s' "$2" > "$RUN_PATH"
+          printf '%s' "$3" > "$REASON_PATH"
+          printf 'ci-scope-detector: tier=%s run-cluster-tests=%s reason=%s\n' "$1" "$2" "$3"
+        }
+        # Initialize results before any operation that can fail. A failing classifier
+        # must never suppress the cluster tests.
+        emit full true 'classification pending (fail open)'
+        if ! command -v jq >/dev/null || ! command -v git >/dev/null; then
+          emit full true 'required git or jq executable unavailable'; exit 0
+        fi
+        if ! component="$(jq -er --arg name "$COMPONENT_NAME" '
+          [.components[] | select(.name == $name)] |
+          if length != 1 then error("expected exactly one matching component") else .[0] end |
+          if (.source.git.url | type) != "string" or (.source.git.revision | type) != "string"
+          then error("missing git source") else .source.git end
+        ' <<< "$SNAPSHOT")"; then
+          emit full true 'invalid snapshot or missing component'; exit 0
+        fi
+        url="$(jq -r '.url' <<< "$component")"
+        revision="$(jq -r '.revision' <<< "$component")"
+        if [[ ! "$url" =~ ^https://[^[:space:]]+$ || ! "$revision" =~ ^[a-fA-F0-9]{40}$ ||
+              ! "$TARGET_BRANCH" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
+          emit full true 'invalid git URL, revision, or target branch'; exit 0
+        fi
+        tmp="$(mktemp -d)" || { emit full true 'failed to allocate workspace'; exit 0; }
+        trap 'rm -rf -- "$tmp"' EXIT
+        if ! git clone -q --filter=blob:none --no-checkout -- "$url" "$tmp/repo" ||
+           ! git -C "$tmp/repo" fetch -q origin "refs/heads/$TARGET_BRANCH:refs/remotes/origin/$TARGET_BRANCH" "$revision"; then
+          emit full true 'clone or target branch fetch failed'; exit 0
+        fi
+        if ! base="$(git -C "$tmp/repo" merge-base "$revision" "refs/remotes/origin/$TARGET_BRANCH")" ||
+           ! git -C "$tmp/repo" diff --name-only -z "$base" "$revision" > "$tmp/paths"; then
+          emit full true 'merge-base or diff failed'; exit 0
+        fi
+        docs=true build=true count=0
+        while IFS= read -r -d '' path; do
+          ((count+=1))
+          case "$path" in
+            docs/*|*.md|.github/*|OWNERS|LICENSE|.gitignore|.dockerignore) ;;
+            *) docs=false ;;
+          esac
+          allowed=false
+          while IFS= read -r pattern || [[ -n "$pattern" ]]; do
+            if [[ -n "$pattern" && "$path" == $pattern ]] ||
+               [[ "$pattern" == '**/'* && "$path" == ${pattern#'**/'} ]]; then
+              allowed=true
+            fi
+          done <<< "$ALLOWLIST"
+          [[ "$allowed" == true ]] || build=false
+        done < "$tmp/paths"
+        if (( count == 0 )); then
+          emit full true 'empty diff (fail open)'
+        elif [[ "$docs" == true ]]; then
+          emit docs-only false 'every changed path is documentation or repository metadata'
+        elif [[ "$build" == true ]]; then
+          emit build-only false 'every changed path is on the build-input allowlist'
+        else
+          emit full true 'source or mixed changes require cluster tests'
+        fi
