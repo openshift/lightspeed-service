@@ -603,6 +603,7 @@ ibm-watsonx-ai==1.9.2 \
     --hash=sha256:d45f88a539f0dd9e3e9c07c09c365979d9cb8fc1802333071006e02ba3103232
     # via
     #   langchain-ibm
+    #   lightspeed-agent-base
     #   ols
 idna==3.22 \
     --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
@@ -777,7 +778,9 @@ langchain-google-vertexai==3.3.0 \
 langchain-ibm==1.1.2 \
     --hash=sha256:ae162e7a8eaaf72a945abc92609638049619691e3f4a7c338b80a360574f0bbc \
     --hash=sha256:bf62265f8734072746e6e804e9af73d934fb578fedc0388b81778d45352642b0
-    # via ols
+    # via
+    #   lightspeed-agent-base
+    #   ols
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:094e6b3096dbcc408417d5722f6915f164772e50c502ae3d8989405bf12c3c84 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
@@ -824,8 +827,8 @@ langsmith==0.18.3 \
     #   deepagents
     #   langchain-community
     #   langchain-core
-lightspeed-agent-base==0.1.4 \
-    --hash=sha256:70dad49ff0fa5f4f2c5c77054626e0b3e5bc04e3361b6a3ddca3f803b55f4bb5
+lightspeed-agent-base==0.1.5 \
+    --hash=sha256:002aa540b0d3ea0f1c3c5542e1de878cb89bd7c30a48e65c8e7adc73c0e0a82f
     # via ols
 llama-index==0.14.26 \
     --hash=sha256:3a63dc35f76db875bc894ca0e9d68a72462cae164fb38d5a70d8fa472773612f \

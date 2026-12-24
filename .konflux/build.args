@@ -1,5 +1,6 @@
-BUILDER_BASE_IMAGE=quay.io/aipcc/base-images/cpu-el9.8:3.6.0-1797611097
+RHOAI_BASE_IMAGE=quay.io/aipcc/base-images/cpu-el9.8:3.6.0-1797611097
+BUILDER_BASE_IMAGE=rhoai-flat
+RUNTIME_BASE_IMAGE=rhoai-flat
 BUILDER_DNF_COMMAND=dnf
-RUNTIME_BASE_IMAGE=quay.io/aipcc/base-images/cpu-el9.8:3.6.0-1797611097
 RUNTIME_DNF_COMMAND=dnf
 HERMETIC_BUILD=true

@@ -65,8 +65,8 @@ durationpy==0.12 \
 faiss-cpu==1.12.0 \
     --hash=sha256:6dd926430e434f9085ad443e87e43641e3dba840d165d9e7b5a877c1818072b7 \
     --hash=sha256:7490104b1ee98f85e199ff664454fca13d187f27e62820cb51962737c686ae21
-fastapi==0.168.3 \
-    --hash=sha256:282bf3f6aa45a40c6b001f833ca2e76c663377332e5d285dfff980f524a3f630
+fastapi==0.168.4 \
+    --hash=sha256:e27614be1cc85ff7801d4d87a01a8ca02f984fe185be8b4aac7b9cacaeaa84a9
 filelock==4.7.0 \
     --hash=sha256:b39233d1e112a90e67a20a0154ed2ccacbc5be5ad9f52371455b55c4dab5b07c
 filetype==1.2.0 \
@@ -131,8 +131,8 @@ httpx2==2.18.1 \
     --hash=sha256:d6782542af9e024c434b09d4f526be65520af2b4c8c445017810467bd39fcc62
 huggingface-hub==2.8.0 \
     --hash=sha256:0a9d17eb3b78cc894b8365bae65ffb1d0583536b46a7b9b2e34e03d99b91b0ec
-hyperframe==6.1.0 \
-    --hash=sha256:ffc17cba64f162b035994fb9bd30e0dd5989d04432fbcb0391c83f9f15741f6f
+hyperframe==6.2.0 \
+    --hash=sha256:d3b2950045f03ba7db25002447327540bd64bf892b4ab2716b7a15583496e047
 ibm-cos-sdk==2.14.3 \
     --hash=sha256:2227a3c1a443b55e4c9ee7044a73e082f0081a2ec1b2212461cf46e4d7a9faa0
 ibm-cos-sdk-core==2.14.3 \
@@ -165,6 +165,10 @@ jsonschema-specifications==2025.9.1 \
 kernels==0.19.3 \
     --hash=sha256:8c2937a1c4d5823f3b57c311ca56556188447a0bd7d50e1f1734e805634b8be1 \
     --hash=sha256:b5ddd794ed25f97f4ad3458ea8091cdb6abad41b31012ce103be1d612d329fb5
+langchain==1.7.1 \
+    --hash=sha256:551204ca28066db397817dacb173cdff08220154919cea339d69562b399d11e8
+langchain-core==1.9.6 \
+    --hash=sha256:a06bf988819045b0864383cc051dcaa991a12dc5fd00c85f5e9d404ff85b6205
 langchain-google-genai==4.4.3 \
     --hash=sha256:01633886a6a72317aaa8715fc087231e787b3d86e3588308a1ec9f398ac262a6
 langchain-ibm==1.1.2 \

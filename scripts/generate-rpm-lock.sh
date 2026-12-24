@@ -19,13 +19,13 @@ else
 fi
 
 if [[ -f "$BUILD_ARGS_FILE" ]]; then
-    EXTRACTED_BASE_IMAGE=$(grep "^BUILDER_BASE_IMAGE=" "$BUILD_ARGS_FILE" | cut -d'=' -f2)
+    EXTRACTED_BASE_IMAGE=$(grep "^RHOAI_BASE_IMAGE=" "$BUILD_ARGS_FILE" | cut -d'=' -f2)
     if [[ -n "$EXTRACTED_BASE_IMAGE" ]]; then
         BASE_IMAGE="$EXTRACTED_BASE_IMAGE"
         echo "Using base image from $BUILD_ARGS_FILE: $BASE_IMAGE"
     else
         BASE_IMAGE="$DEFAULT_BASE_IMAGE"
-        echo "BUILDER_BASE_IMAGE not found in $BUILD_ARGS_FILE, using default: $BASE_IMAGE"
+        echo "RHOAI_BASE_IMAGE not found in $BUILD_ARGS_FILE, using default: $BASE_IMAGE"
     fi
 else
     BASE_IMAGE="$DEFAULT_BASE_IMAGE"

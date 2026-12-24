@@ -15,24 +15,20 @@ httpx-aws-auth==4.2.0 \
     --hash=sha256:56a620f05559910160430204116e2598aae306142c49a5a35d170497833cdcba
 kubernetes==33.1.0 \
     --hash=sha256:f64d829843a54c251061a8e7a14523b521f2dc5c896cf6d65ccf348648a88993
-langchain==1.7.1 \
-    --hash=sha256:764a3f4827b328217d213df3f3e984bc3af2ea74644a3a9bcffecf6329931cd1
 langchain-anthropic==1.9.3 \
     --hash=sha256:b3d50cf02ab6cbe7a3c158a0aa8cf7d4058322f225f493f23f7e64da533bd3b9
 langchain-aws==1.8.2 \
     --hash=sha256:7724816305d3ce225e50609401a45ff7fb52ed5a8530cc21feff3ac128f21a4e
 langchain-community==0.3.31 \
     --hash=sha256:250e4c1041539130f6d6ac6f9386cb018354eafccd917b01a4cff1950b80fd81
-langchain-core==1.9.6 \
-    --hash=sha256:da9ae579615a3b4fc03f98d8df7be08d5889efad06a08eb9fc96ab2020fb62ec
 langchain-google-vertexai==3.3.0 \
     --hash=sha256:0b4a8c5cb896af022d43020503849f24c7d19752aec33481a8edeee3e18a1b23
 langchain-mcp-adapters==0.3.2 \
     --hash=sha256:61cd1a09597adb619a9bafb0642938ffc2a9463d699a753f7af0420ea46c381a
 langsmith==0.18.3 \
     --hash=sha256:6f5508d2a4851191174d67e0093de283352b7320354a8542ca62e44f428fba6c
-lightspeed-agent-base==0.1.4 \
-    --hash=sha256:70dad49ff0fa5f4f2c5c77054626e0b3e5bc04e3361b6a3ddca3f803b55f4bb5
+lightspeed-agent-base==0.1.5 \
+    --hash=sha256:002aa540b0d3ea0f1c3c5542e1de878cb89bd7c30a48e65c8e7adc73c0e0a82f
 python-frontmatter==1.2.0 \
     --hash=sha256:5b26ccd3cb85af77feb11d83b922c7bb5aeccb0c9d3fb236b938c600b6322984
 validators==0.36.0 \
