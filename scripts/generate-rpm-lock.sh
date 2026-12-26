@@ -2,8 +2,8 @@
 
 set -e
 
-DEFAULT_BASE_IMAGE="registry.redhat.io/rhai/base-image-cpu-rhel9:3.4"
-BUILD_ARGS_FILE="build.args"
+DEFAULT_BASE_IMAGE="quay.io/aipcc/base-images/cpu-el9.8:3.6.0-1797611097"
+BUILD_ARGS_FILE=".konflux/build.args"
 INPUT_FILE=".konflux/rpms.in.yaml"
 OUTPUT_FILE=".konflux/rpms.lock.yaml"
 CONTAINER_IMAGE="registry.access.redhat.com/ubi9/ubi"
@@ -19,13 +19,13 @@ else
 fi
 
 if [[ -f "$BUILD_ARGS_FILE" ]]; then
-    EXTRACTED_BASE_IMAGE=$(grep "^BUILDER_BASE_IMAGE=" "$BUILD_ARGS_FILE" | cut -d'=' -f2)
+    EXTRACTED_BASE_IMAGE=$(grep "^RHOAI_BASE_IMAGE=" "$BUILD_ARGS_FILE" | cut -d'=' -f2)
     if [[ -n "$EXTRACTED_BASE_IMAGE" ]]; then
         BASE_IMAGE="$EXTRACTED_BASE_IMAGE"
         echo "Using base image from $BUILD_ARGS_FILE: $BASE_IMAGE"
     else
         BASE_IMAGE="$DEFAULT_BASE_IMAGE"
-        echo "BUILDER_BASE_IMAGE not found in $BUILD_ARGS_FILE, using default: $BASE_IMAGE"
+        echo "RHOAI_BASE_IMAGE not found in $BUILD_ARGS_FILE, using default: $BASE_IMAGE"
     fi
 else
     BASE_IMAGE="$DEFAULT_BASE_IMAGE"
@@ -139,11 +139,11 @@ $CONTAINER_RUNTIME exec -w "$WORKDIR" "$CONTAINER_NAME" bash -c '
     export DNF_VAR_SSL_CLIENT_CERT
     /root/.local/bin/rpm-lockfile-prototype \
         --image "'"$BASE_IMAGE"'" \
-        --outfile "'"$OUTPUT_FILE"'" \
+        --outfile "'"$(basename "$OUTPUT_FILE")"'" \
         "'"$(basename "$INPUT_FILE")"'"
 '
 
 echo "Copying output file from container..."
-$CONTAINER_RUNTIME cp "$CONTAINER_NAME:$WORKDIR/$OUTPUT_FILE" "$OUTPUT_FILE"
+$CONTAINER_RUNTIME cp "$CONTAINER_NAME:$WORKDIR/$(basename "$OUTPUT_FILE")" "$OUTPUT_FILE"
 
 echo "Successfully generated $OUTPUT_FILE"
